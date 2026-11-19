@@ -25,7 +25,7 @@ procedures](docs/performance.md). Report which tests used real hardware.
 
 ## Pull requests
 
-- Target `master`. One logical change per PR; keep it reviewable.
+- Target `main`. One logical change per PR; keep it reviewable.
 - CI must pass host tests, dashboard fixtures and the firmware build. See
   [CI and release management](docs/releases.md).
 - Bump `PROJECT_VER` in `CMakeLists.txt`, update `CHANGELOG.md` and the in-app

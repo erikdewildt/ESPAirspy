@@ -2,7 +2,7 @@
 
 Use ESP-IDF **v5.5.4**, its installed ESP32-P4 RISC-V toolchain and the checked-in `sdkconfig.p4`. The project wrapper applies the pre-v3 clock and PSRAM fixes to the SDK checkout. Use an SDK clone you can write to. Initialize ESP-IDF's recursive submodules when cloning. ESPAirspy has no project submodules.
 
-The [CI workflow](../.github/workflows/ci.yml) tests, builds and uploads images for pull requests to `master` and pushes to `master`. Tags matching the firmware version publish GitHub Releases. See [CI and releases](releases.md) and [prebuilt installation](install.md).
+The [CI workflow](../.github/workflows/ci.yml) tests, builds and uploads images for pull requests to `main` and pushes to `main`. Tags matching the firmware version publish GitHub Releases. See [CI and releases](releases.md) and [prebuilt installation](install.md).
 
 ## Linux and macOS
 

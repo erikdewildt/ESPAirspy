@@ -1,6 +1,6 @@
 # CI, releases and GitHub setup
 
-The default branch is `master`. The workflow in `.github/workflows/ci.yml`
+The default branch is `main`. The workflow in `.github/workflows/ci.yml`
 runs host regressions and dashboard fixtures before building with
 `espressif/idf:v5.5.4`. It uses the checked-in configuration and `build.sh`
 SDK patches, then merges the factory image and uploads the distribution.
@@ -14,13 +14,13 @@ then run these commands in the prepared repository, substituting the real URL:
 
 ```sh
 git remote add origin https://github.com/OWNER/ESPAirspy.git
-git push -u origin master
+git push -u origin main
 ```
 
 In GitHub settings:
 
-- Set `master` as the default branch and enable GitHub Actions.
-- Protect `master` with pull requests and the required checks `host-tests` and
+- Set `main` as the default branch and enable GitHub Actions.
+- Protect `main` with pull requests and the required checks `host-tests` and
   `firmware` after their first run. Restrict who can push release tags.
 - Allow the workflow's release job to use `contents: write`; organization policy
   can restrict this even when requested by the workflow.
@@ -34,10 +34,10 @@ Builds are not published until this repository is pushed to GitHub.
 
 For a firmware change, update `PROJECT_VER` in `CMakeLists.txt`,
 `CHANGELOG.md` and the in-app changelog together. Merge the pull request to
-`master` and wait for CI. Tag that reviewed commit with the matching version:
+`main` and wait for CI. Tag that reviewed commit with the matching version:
 
 ```sh
-git switch master
+git switch main
 git pull --ff-only
 git tag -a v0.4.0 -m "ESPAirspy 0.4.0"
 git push origin v0.4.0

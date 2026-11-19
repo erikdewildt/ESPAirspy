@@ -9,7 +9,7 @@ For a stable version, open **Releases** in the GitHub repository. Download
 `ESPAirspy.bin` for ESP OTA or `ESPAirspy-full.bin` for first installation.
 Download `SHA256SUMS` and `BUILD-INFO.txt` to identify and verify the build.
 
-Pull requests to `master`, pushes to `master` and manual CI runs also produce
+Pull requests to `main`, pushes to `main` and manual CI runs also produce
 an `ESPAirspy-<commit>` archive under **Actions → CI → run → Artifacts**.
 Those are test builds and expire after 30 days (or earlier if deleted).
 A GitHub login with repository read access is required for artifact downloads;
