@@ -79,4 +79,7 @@ The WebSocket is opened only while the page is visible and requests a snapshot
 once per second. Its activity and diagnostic formatting may affect timing;
 compare streaming with Diagnostics closed as well. Like the existing dashboard,
 the endpoint has no authentication and is intended for a trusted network.
-These are selected application events, not a mirror of every serial log line.
+Selected diagnostic events are also sent to the configured serial console by a
+low-priority task. The queue is bounded; serial messages can be dropped if the
+console is too slow. These are selected application events, not a mirror of
+every serial log line.

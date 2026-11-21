@@ -13,6 +13,7 @@
 #include "esp_system.h"
 #include "freertos/semphr.h"
 #include "web.h"
+#include "diagnostics.h"
 #include "airspy.h"
 #include "settings.h"
 #include "metrics.h"
@@ -79,6 +80,7 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_eth_start(handles[0]));
     ESP_ERROR_CHECK(metrics_start());
     ESP_ERROR_CHECK(esp_register_shutdown_handler(save_history_before_restart));
+    if(!diagnostics_start()) { ESP_LOGE(TAG,"Diagnostic serial task failed"); esp_restart(); }
     ESP_ERROR_CHECK(web_start(handles[0]));
     usb_ready = xSemaphoreCreateBinary();
     if (!usb_ready || airspy_start(usb_ready) != ESP_OK) esp_restart();

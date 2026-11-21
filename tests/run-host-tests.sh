@@ -16,7 +16,7 @@ for test in airspy_samba airspy_signal airspy_tuning airspy_update_check \
     iq_balance_freq iq_balance iq_mixer iq_decimator spy_fft_settings spy_fft spy_protocol; do
     run "$test" "main/$test.c"
 done
-run diagnostics -Itests/spy_server_fake main/diagnostics.c
+run diagnostics -DDIAGNOSTICS_HOST_TEST -Itests/spy_server_fake main/diagnostics.c
 run dc_block main/dc_block.c main/iq_balance.c
 run history_store -Itests/nvs_fake main/history_store.c
 run settings -Itests/nvs_fake main/settings.c
