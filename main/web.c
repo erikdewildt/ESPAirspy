@@ -28,6 +28,7 @@
 #include "web.h"
 #include "settings.h"
 #include "ntp.h"
+#include "bootinfo.h"
 #include "esp_netif.h"
 #if CONFIG_AIRSPY_SPECTRUM_CAPTURE_TEST || CONFIG_AIRSPY_FFT_SERVER
 #include "spy_spectrum_live.h"
@@ -164,7 +165,7 @@ static esp_err_t status_get(httpd_req_t *req)
         "\"internal_heap_total\":%zu,\"internal_heap_free\":%zu,"
         "\"iq_ring_lost_samples\":%" PRIu64 ",\"iq_ring_capacity_bytes\":%zu,\"iq_ring_peak_estimate_bytes\":%zu,"
         "\"iq_samples_sent\":%" PRIu64 ",\"iq_empty_reads\":%" PRIu32 ",\"iq_send_failures\":%" PRIu32 ",\"iq_max_send_us\":%" PRIu32 ","
-        "\"clock_synced\":%s,\"clock_epoch\":%" PRIu32 ",\"reset_reason\":\"%s\"}",
+        "\"clock_synced\":%s,\"clock_epoch\":%" PRIu32 ",\"reset_reason\":\"%s\",\"last_restart\":\"%s\"}",
         spy_server_listening()?"true":"false", airspy_iq_streaming()?"true":"false",
         ethernet_mbps, ethernet_duplex, psram_state, chip_bytes,
         heap_caps_get_total_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
@@ -173,7 +174,7 @@ static esp_err_t status_get(httpd_req_t *req)
         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         ring_lost_samples,ring_capacity,ring_peak_estimate,
         iq.samples_sent,iq.empty_reads,iq.send_failures,iq.max_send_us,
-        ntp_synced()?"true":"false",ntp_epoch(),reset_reason_name());
+        ntp_synced()?"true":"false",ntp_epoch(),reset_reason_name(),bootinfo_previous_reason());
     if (added < 0 || (size_t)added >= sizeof(json) - pos) return ESP_ERR_INVALID_SIZE;
     httpd_resp_set_type(req,"application/json"); httpd_resp_set_hdr(req,"Cache-Control","no-store"); return httpd_resp_sendstr(req,json);
 }
@@ -313,7 +314,8 @@ static esp_err_t restart_post(httpd_req_t *req)
     if(httpd_req_get_hdr_value_str(req,"X-Restart",header,sizeof(header))!=ESP_OK || strcmp(header,"1"))
         return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Missing restart header");
     httpd_resp_sendstr(req,"Restarting...");
-    if(xTaskCreate(full_restart_task,"full_restart",4096,NULL,5,NULL)!=pdPASS) esp_restart();
+    bootinfo_set_reason("web restart");
+    if(xTaskCreate(full_restart_task,"full_restart",4096,NULL,5,NULL)!=pdPASS) { bootinfo_set_reason("restart task failed"); esp_restart(); }
     return ESP_OK;
 }
 /* Clear the persisted application settings (NVS "appcfg") and restart so the
@@ -330,7 +332,8 @@ static esp_err_t factory_reset_post(httpd_req_t *req)
         nvs_close(h);
     }
     esp_err_t e=httpd_resp_sendstr(req,"{\"reset\":true}");
-    if(xTaskCreate(restart_task,"factory_reset",4096,NULL,5,NULL)!=pdPASS) esp_restart();
+    bootinfo_set_reason("factory reset");
+    if(xTaskCreate(restart_task,"factory_reset",4096,NULL,5,NULL)!=pdPASS) { bootinfo_set_reason("restart task failed"); esp_restart(); }
     return e;
 }
 static esp_err_t ota_post(httpd_req_t *req)
@@ -354,6 +357,7 @@ static esp_err_t ota_post(httpd_req_t *req)
     e=esp_ota_set_boot_partition(part);
     if(e!=ESP_OK) return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Could not select boot partition");
     e=httpd_resp_sendstr(req,"Firmware received. The device is restarting.");
+    bootinfo_set_reason("firmware update");
     if(xTaskCreate(restart_task,"ota_restart",6144,NULL,5,NULL)!=pdPASS) { ESP_LOGE(TAG,"Restart task failed; restarting now"); esp_restart(); }
     return e;
 }

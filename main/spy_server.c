@@ -106,7 +106,10 @@ static bool retune(connection_t *c,uint32_t hz)
     int64_t deadline=esp_timer_get_time()+3000000;
     while(airspy_connected() && airspy_frequency()!=hz && esp_timer_get_time()<deadline)vTaskDelay(1);
     if(!airspy_connected() || airspy_frequency()!=hz) { diagnostics_event(false,"Retune failed: target=%" PRIu32 " Hz",hz);return false; }
-    vTaskDelay(pdMS_TO_TICKS(50));
+    /* The synthesizer relocks in well under a millisecond; 20 ms covers the
+     * first transfers after the command without adding a long audible gap to
+     * every retune while the user drags the waterfall. */
+    vTaskDelay(pdMS_TO_TICKS(20));
     if(resume)start_iq(c);
     diagnostics_event(true,"Retune %" PRIu32 " -> %" PRIu32 " Hz in %" PRId64 " ms",previous,hz,(esp_timer_get_time()-tune_started)/1000);
     return true;

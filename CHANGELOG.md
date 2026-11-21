@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-11-21
+
+### Fixed
+- Never clear endpoint 0 after a stalled control request; the host controller
+  does that itself, and clearing it corrupts the channel.
+
+## [0.6.2] - 2026-11-21
+
+### Fixed
+- Retry a STALLed USB control request instead of failing the command.
+- Retry a failed tune, gain, LNA or AGC command on the next loop pass instead of
+  restarting the firmware; only a receiver that keeps refusing commands is
+  power cycled.
+
+### Added
+- Record why the firmware restarted and show it on the System page.
+
+## [0.6.1] - 2026-11-21
+
+### Fixed
+- Deepen the I/Q input ring from 512 KiB to 2 MiB so a brief client stall no longer
+  overflows it and closes the stream.
+
+### Changed
+- Shorten the retune settle delay from 50 ms to 20 ms.
+
 ## [0.6.0] - 2026-11-21
 
 ### Added

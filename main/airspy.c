@@ -1,5 +1,6 @@
 #include "airspy.h"
 #include "airspy_update.h"
+#include "bootinfo.h"
 #include "iq_mixer.h"
 #include "airspy_tuning.h"
 #include "airspy_signal.h"
@@ -34,7 +35,9 @@
 #define BULK_SIZE 16384
 #define BULK_COUNT 4
 #define INTERNAL_RING_BYTES (128 * 1024)
-#define EXTERNAL_RING_BYTES (512 * 1024)
+/* 2 MiB holds about 0.68 s of 768 kS/s input, so a client that stops reading
+ * for a moment (window update, GC, UI stall) does not overflow the ring. */
+#define EXTERNAL_RING_BYTES (2 * 1024 * 1024)
 #define AIRSPY_VID 0x03eb
 #define AIRSPY_PID 0x800c
 #define AIRSPY_SAMBA_PID 0x6124
@@ -152,7 +155,7 @@ static void usb_event(const usb_host_client_event_msg_t *msg,void *arg)
         ESP_LOGI(TAG,"USB DEV_GONE");
         if(msg->dev_gone.dev_hdl==device) {
             atomic_store(&connected,false); device=NULL;
-            if(!airspy_update_in_progress()) { ESP_LOGW(TAG,"Airspy removed; restarting USB host"); esp_restart(); }
+            if(!airspy_update_in_progress()) { ESP_LOGW(TAG,"Airspy removed; restarting USB host"); bootinfo_set_reason("receiver removed"); esp_restart(); }
             else ESP_LOGW(TAG,"Airspy left the bus during an update");
         }
         if(msg->dev_gone.dev_hdl==samba_device) { samba_device=NULL; ESP_LOGW(TAG,"SAM-BA bootloader left the bus"); }
@@ -162,27 +165,38 @@ static void control_cb(usb_transfer_t *t) { control_status=t->status; control_ac
 static esp_err_t control_transfer_dev(usb_device_handle_t dev,uint8_t type,uint8_t request,uint16_t value,uint16_t index,void *data,uint16_t len,uint16_t *actual)
 {
     if(actual)*actual=0;
-    usb_transfer_t *t=NULL;
-    esp_err_t err=usb_host_transfer_alloc(USB_SETUP_PACKET_SIZE+len,0,&t);
-    if(err!=ESP_OK) return err;
-    usb_setup_packet_t *s=(usb_setup_packet_t *)t->data_buffer;
-    *s=(usb_setup_packet_t){.bmRequestType=type,.bRequest=request,.wValue=value,.wIndex=index,.wLength=len};
-    if(!(type&0x80) && len) memcpy(t->data_buffer+USB_SETUP_PACKET_SIZE,data,len);
-    t->num_bytes=USB_SETUP_PACKET_SIZE+len; t->device_handle=dev; t->bEndpointAddress=type&0x80; t->callback=control_cb;
-    control_done=false;
-    err=usb_host_transfer_submit_control(client,t);
-    if(err==ESP_OK) {
-        int64_t deadline=esp_timer_get_time()+3000000;
-        while(!control_done && esp_timer_get_time()<deadline) usb_host_client_handle_events(client,pdMS_TO_TICKS(20));
-        if(!control_done) { ESP_LOGE(TAG,"USB control timeout; restarting"); esp_restart(); }
-        int payload=control_actual-USB_SETUP_PACKET_SIZE;
-        if(control_status!=USB_TRANSFER_STATUS_COMPLETED || payload<0 || payload>len || (!actual && payload!=len)) err=ESP_FAIL;
-        else {
-            if((type&0x80) && payload)memcpy(data,t->data_buffer+USB_SETUP_PACKET_SIZE,payload);
-            if(actual)*actual=(uint16_t)payload;
+    esp_err_t err=ESP_FAIL;
+    /* A control request can be answered with a STALL while the receiver is
+     * busy streaming. Clear the endpoint and retry instead of treating that as
+     * a fatal error. */
+    for(unsigned attempt=0;attempt<3;attempt++) {
+        usb_transfer_t *t=NULL;
+        err=usb_host_transfer_alloc(USB_SETUP_PACKET_SIZE+len,0,&t);
+        if(err!=ESP_OK) return err;
+        usb_setup_packet_t *s=(usb_setup_packet_t *)t->data_buffer;
+        *s=(usb_setup_packet_t){.bmRequestType=type,.bRequest=request,.wValue=value,.wIndex=index,.wLength=len};
+        if(!(type&0x80) && len) memcpy(t->data_buffer+USB_SETUP_PACKET_SIZE,data,len);
+        t->num_bytes=USB_SETUP_PACKET_SIZE+len; t->device_handle=dev; t->bEndpointAddress=type&0x80; t->callback=control_cb;
+        control_done=false;
+        err=usb_host_transfer_submit_control(client,t);
+        if(err==ESP_OK) {
+            int64_t deadline=esp_timer_get_time()+3000000;
+            while(!control_done && esp_timer_get_time()<deadline) usb_host_client_handle_events(client,pdMS_TO_TICKS(20));
+            if(!control_done) { ESP_LOGE(TAG,"USB control timeout; restarting"); bootinfo_set_reason("USB control timeout"); esp_restart(); }
+            int payload=control_actual-USB_SETUP_PACKET_SIZE;
+            if(control_status!=USB_TRANSFER_STATUS_COMPLETED || payload<0 || payload>len || (!actual && payload!=len)) err=ESP_FAIL;
+            else {
+                if((type&0x80) && payload)memcpy(data,t->data_buffer+USB_SETUP_PACKET_SIZE,payload);
+                if(actual)*actual=(uint16_t)payload;
+            }
         }
+        usb_host_transfer_free(t);
+        if(err==ESP_OK) return ESP_OK;
+        /* A stalled setup packet is cleared by the host controller before the
+         * next attempt; endpoint_clear() is only valid for data endpoints and
+         * corrupts the channel when used on EP0. */
+        vTaskDelay(pdMS_TO_TICKS(5));
     }
-    usb_host_transfer_free(t);
     return err;
 }
 static esp_err_t control_transfer(uint8_t type,uint8_t request,uint16_t value,uint16_t index,void *data,uint16_t len,uint16_t *actual)
@@ -205,7 +219,7 @@ static void bulk_cb(usb_transfer_t *t)
         size_t n=(size_t)t->actual_num_bytes;
         unsigned block=atomic_fetch_add(&received,1);
         if(block==0) ESP_LOGI(TAG,"First USB block: %d bytes",t->actual_num_bytes);
-        if(n%4) { ESP_LOGE(TAG,"Misaligned sample block"); esp_restart(); }
+        if(n%4) { ESP_LOGE(TAG,"Misaligned sample block"); bootinfo_set_reason("misaligned sample block"); esp_restart(); }
         atomic_store(&writer_busy,true);
         if(atomic_load(&streaming)) {
             uint32_t near=airspy_iq_near_rail((const int16_t *)t->data_buffer,n/4);
@@ -255,9 +269,9 @@ static void bulk_cb(usb_transfer_t *t)
         /* During an update the receiver reboots into its bootloader, which
          * cancels the in-flight streaming transfers. Drop them silently. */
         if(airspy_update_in_progress()) return;
-        ESP_LOGE(TAG,"USB stream error %d",t->status); esp_restart();
+        ESP_LOGE(TAG,"USB stream error %d",t->status); bootinfo_set_reason("USB stream error"); esp_restart();
     }
-    if(usb_host_transfer_submit(t)!=ESP_OK) { ESP_LOGE(TAG,"USB stream resubmit failed"); esp_restart(); }
+    if(usb_host_transfer_submit(t)!=ESP_OK) { ESP_LOGE(TAG,"USB stream resubmit failed"); bootinfo_set_reason("USB resubmit failed"); esp_restart(); }
 }
 static esp_err_t tune(uint32_t hz)
 {
@@ -474,6 +488,7 @@ void airspy_power_cycle_and_restart(void)
      * receiver's power cycle. */
     usb_host_lib_set_root_port_power(false);
     vTaskDelay(pdMS_TO_TICKS(200));
+    bootinfo_set_reason("receiver power cycle");
     esp_restart();
 }
 void airspy_usb_power_cycle(void)
@@ -481,6 +496,21 @@ void airspy_usb_power_cycle(void)
     usb_host_lib_set_root_port_power(false);
     vTaskDelay(pdMS_TO_TICKS(300));
     usb_host_lib_set_root_port_power(true);
+}
+static unsigned control_failures;
+/* A failed command is retried by the next loop pass; only a receiver that
+ * keeps refusing is power cycled, because a reboot would drop the session. */
+static void note_control(esp_err_t e,const char *what)
+{
+    if(e==ESP_OK) { control_failures=0; return; }
+    control_failures++;
+    if(control_failures<=3 || control_failures%200==0)
+        ESP_LOGW(TAG,"%s command failed: %s (%u)",what,esp_err_to_name(e),control_failures);
+    if(control_failures==600) {
+        ESP_LOGW(TAG,"Receiver stopped accepting commands; power cycling the USB port");
+        control_failures=0;
+        airspy_usb_power_cycle();
+    }
 }
 static void usb_client_task(void *arg)
 {
@@ -497,20 +527,20 @@ static void usb_client_task(void *arg)
                  * bootloader (03eb:6124) and open it, so a receiver left in
                  * bootloader mode can still be recovered or updated. */
                 e=open_samba(addr);
-                if(e!=ESP_OK && e!=ESP_ERR_NOT_SUPPORTED) { ESP_LOGE(TAG,"SAM-BA init: %s",esp_err_to_name(e)); esp_restart(); }
-            } else if(e!=ESP_OK) { ESP_LOGE(TAG,"Airspy init: %s",esp_err_to_name(e)); esp_restart(); }
+                if(e!=ESP_OK && e!=ESP_ERR_NOT_SUPPORTED) { ESP_LOGE(TAG,"SAM-BA init: %s",esp_err_to_name(e)); bootinfo_set_reason("SAM-BA init failed"); esp_restart(); }
+            } else if(e!=ESP_OK) { ESP_LOGE(TAG,"Airspy init: %s",esp_err_to_name(e)); bootinfo_set_reason("receiver init failed"); esp_restart(); }
         }
-        if(device && atomic_load(&connected)) { uint32_t hz=atomic_load(&request_hz); if(hz!=atomic_load(&tuned_hz) && tune(hz)!=ESP_OK) esp_restart(); }
-        if(device && atomic_load(&connected)) { uint32_t gain=atomic_load(&requested_gain); if(gain!=atomic_load(&applied_gain) && set_gain(gain)!=ESP_OK)esp_restart(); }
-        if(device && atomic_load(&connected)) { uint32_t lna=atomic_load(&requested_lna); if(lna!=atomic_load(&applied_lna) && set_lna(lna)!=ESP_OK)esp_restart(); }
-        if(device && atomic_load(&connected)) { uint32_t th=atomic_load(&requested_thresh); if(th!=atomic_load(&applied_thresh) && set_agc_threshold(th)!=ESP_OK)esp_restart(); }
+        if(device && atomic_load(&connected)) { uint32_t hz=atomic_load(&request_hz); if(hz!=atomic_load(&tuned_hz)) note_control(tune(hz),"tune"); }
+        if(device && atomic_load(&connected)) { uint32_t gain=atomic_load(&requested_gain); if(gain!=atomic_load(&applied_gain)) note_control(set_gain(gain),"gain"); }
+        if(device && atomic_load(&connected)) { uint32_t lna=atomic_load(&requested_lna); if(lna!=atomic_load(&applied_lna)) note_control(set_lna(lna),"LNA"); }
+        if(device && atomic_load(&connected)) { uint32_t th=atomic_load(&requested_thresh); if(th!=atomic_load(&applied_thresh)) note_control(set_agc_threshold(th),"AGC threshold"); }
         airspy_update_poll();
     }
 }
 static void usb_daemon(void *arg)
 {
     usb_host_config_t c={.skip_phy_setup=false,.intr_flags=ESP_INTR_FLAG_LEVEL1}; ESP_ERROR_CHECK(usb_host_install(&c));
-    if(xTaskCreatePinnedToCore(usb_client_task,"airspy_usb",8192,arg,8,NULL,1)!=pdPASS) esp_restart();
+    if(xTaskCreatePinnedToCore(usb_client_task,"airspy_usb",8192,arg,8,NULL,1)!=pdPASS) { bootinfo_set_reason("USB client task failed"); esp_restart(); }
     while(1) { uint32_t flags; usb_host_lib_handle_events(portMAX_DELAY,&flags); }
 }
 esp_err_t airspy_start(SemaphoreHandle_t ready)

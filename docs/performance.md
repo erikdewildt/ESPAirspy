@@ -12,7 +12,7 @@ The normal input rate is 768 kS/s. Each complex sample occupies four bytes. Deci
 | 24 | 96,000 | 0.768 |
 | 12 | 48,000 | 0.384 |
 
-These are calculations. The 20-byte frame header, FFT, TCP/IP and Ethernet add overhead. An empty 512 KiB ring represents about 171 ms of nominal USB input. Some of that margin may already be occupied. Historical results include 767.9 kS/s observed over 130 seconds with zero counted drops. See [hardware validation](validation.md) for configuration and limitations. Sustained streaming throughput and instrumentation cost for 0.4.0 are **NOT MEASURED**. The 0.4.0 hardware check confirmed startup, receiver detection and listener readiness after OTA.
+These are calculations. The 20-byte frame header, FFT, TCP/IP and Ethernet add overhead. An empty 2 MiB ring represents about 683 ms of nominal USB input. Some of that margin may already be occupied. Historical results include 767.9 kS/s observed over 130 seconds with zero counted drops. See [hardware validation](validation.md) for configuration and limitations. Sustained streaming throughput and instrumentation cost for 0.4.0 are **NOT MEASURED**. The 0.4.0 hardware check confirmed startup, receiver detection and listener readiness after OTA.
 
 ## Reading the counters
 
@@ -50,3 +50,34 @@ AIRSPY_TEST_STAGES=0,6 AIRSPY_TEST_SECONDS=1800 python3 tests/hardware_rates_tes
 Run `./tests/run-host-tests.sh` for synthetic Q,I input order, signed I,Q output, little-endian framing, gain, filter and sample-count checks. The socketpair regression requires a bit-exact unity-gain frame followed by EOF after a simulated overrun. Test inputs involving DSP use bounded numerical tolerances in the C fixtures.
 
 An unchanged RF noise floor is compatible with fewer dropped digital samples or better transport latency. For RF A/B testing use a stable reference signal, fixed receiver gain and tuning, equal sample settings, and the same FFT window and measurement bandwidth. Compare repeated tone SNR, image rejection or decoded messages under identical conditions. Uncontrolled HF propagation is unsuitable for claiming a small firmware sensitivity improvement.
+
+## Retuning while scrolling
+
+Scrolling the waterfall changes the FFT window centre. The client sends it with
+`SET_SETTING(201)`, and this firmware treats a new FFT centre as a physical
+retune of the receiver: the I/Q lane stops, the ring is drained, the local
+oscillator is reprogrammed and the lane resumes after a settle delay. Each
+retune therefore interrupts both the spectrum feed and the audio.
+
+Measured on a Unit PoE-P4 with an HF+ Discovery, 96 kS/s I/Q and the FFT lane
+enabled, while dragging the waterfall in SDROxide:
+
+| Observation | Value |
+|---|---|
+| Retune requests | 22 in 13 s (client limit: one per 125 ms) |
+| Retune duration, 0.6.0 | 52-69 ms (fixed 50 ms settle) |
+| Retune duration, 0.6.1 | 50 ms settle reduced to 20 ms |
+| Input ring, 0.6.0 | 512 KiB, about 171 ms at 768 kS/s |
+| Input ring, 0.6.1 | 2 MiB, about 683 ms at 768 kS/s |
+
+The settle covers the transfers that were already in flight when the retune
+command was issued (four 16 KiB transfers, about 21 ms), so it cannot be removed
+entirely. The ring depth is what decides whether a client that stops reading for
+a moment (window updates, rendering, garbage collection) overflows the input
+and ends a session: the overrun path deliberately closes the connection instead
+of handing the client a silent time gap.
+
+A further reduction needs the receiver to stop moving for small window changes.
+The captured band is 768 kHz wide and the rendered FFT span is smaller, so a
+window that fits inside the current capture could be served by shifting bins
+instead of retuning. That change is not implemented.

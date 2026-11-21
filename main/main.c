@@ -14,6 +14,7 @@
 #include "web.h"
 #include "diagnostics.h"
 #include "ntp.h"
+#include "bootinfo.h"
 #include "airspy.h"
 #include "settings.h"
 #include "metrics.h"
@@ -45,6 +46,7 @@ static void got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 }
 void app_main(void)
 {
+    bootinfo_capture();
     ESP_ERROR_CHECK(nvs_flash_init());
     settings_t appcfg; settings_load(&appcfg);
     ESP_ERROR_CHECK(esp_netif_init());
@@ -79,11 +81,11 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_eth_start(handles[0]));
     ESP_ERROR_CHECK(metrics_start());
     ESP_ERROR_CHECK(esp_register_shutdown_handler(save_history_before_restart));
-    if(!diagnostics_start()) { ESP_LOGE(TAG,"Diagnostic serial task failed"); esp_restart(); }
+    if(!diagnostics_start()) { ESP_LOGE(TAG,"Diagnostic serial task failed"); bootinfo_set_reason("diagnostic task failed"); esp_restart(); }
     ESP_ERROR_CHECK(web_start(handles[0]));
     usb_ready = xSemaphoreCreateBinary();
-    if (!usb_ready || airspy_start(usb_ready) != ESP_OK) esp_restart();
-    if (xSemaphoreTake(usb_ready, pdMS_TO_TICKS(10000)) != pdTRUE) { ESP_LOGE(TAG, "USB startup failed"); esp_restart(); }
+    if (!usb_ready || airspy_start(usb_ready) != ESP_OK) { bootinfo_set_reason("receiver startup failed"); esp_restart(); }
+    if (xSemaphoreTake(usb_ready, pdMS_TO_TICKS(10000)) != pdTRUE) { ESP_LOGE(TAG, "USB startup failed"); bootinfo_set_reason("receiver not ready"); esp_restart(); }
     airspy_set_dsp_options(appcfg.dc_block != 0, appcfg.iq_balance != 0);
     airspy_request_gain(appcfg.gain);
     airspy_request_lna(appcfg.lna);
