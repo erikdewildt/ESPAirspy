@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-21
+
+### Changed
+- A task-watchdog timeout now panics and writes a core dump instead of only
+  logging a warning. A starved task therefore reboots, but leaves a backtrace.
+
 ## [0.8.0] - 2026-11-21
 
 ### Added
