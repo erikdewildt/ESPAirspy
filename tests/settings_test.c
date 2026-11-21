@@ -60,8 +60,8 @@ int main(void)
     assert(settings_save(&settings)==ESP_ERR_NO_MEM && writes==3 && commits==0 && closes==1);
     fail_on_write=0;
     commit_result=ESP_FAIL;
-    assert(settings_save(&settings)==ESP_FAIL && writes==15 && commits==1 && closes==2);
+    assert(settings_save(&settings)==ESP_FAIL && writes==16 && commits==1 && closes==2);
     commit_result=ESP_OK;
-    assert(settings_save(&settings)==ESP_OK && writes==27 && commits==2 && closes==3);
+    assert(settings_save(&settings)==ESP_OK && writes==29 && commits==2 && closes==3);
     puts("Settings: setter and commit failures propagate and the handle closes");
 }

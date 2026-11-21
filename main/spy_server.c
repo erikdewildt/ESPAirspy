@@ -38,6 +38,8 @@ static atomic_uint current_stage;
 static atomic_uint current_iq_frequency;
 static uint64_t clipped_components;
 static spy_iq_stats_t iq_stats;
+static atomic_bool uint8_allowed;
+void spy_server_set_uint8(bool allowed) { atomic_store(&uint8_allowed,allowed); }
 void spy_server_iq_stats(spy_iq_stats_t *stats)
 {
     portENTER_CRITICAL(&stats_lock);*stats=iq_stats;portEXIT_CRITICAL(&stats_lock);
@@ -49,7 +51,7 @@ uint64_t spy_server_bytes_sent(void) { portENTER_CRITICAL(&stats_lock); uint64_t
 uint32_t spy_server_connections(void) { return atomic_load(&connections); }
 bool spy_server_client_connected(void) { return atomic_load(&client_connected); }
 bool spy_server_listening(void) { return atomic_load(&server_listening); }
-typedef struct { int socket; bool hello, streaming; uint32_t control_sequence,iq_sequence; uint32_t frequency; unsigned digital_gain_db; float digital_gain; iq_decimator_t *decimator; uint8_t *buffer;
+typedef struct { int socket; bool hello, streaming; uint32_t control_sequence,iq_sequence; uint32_t frequency; unsigned digital_gain_db; float digital_gain; uint32_t iq_format; iq_decimator_t *decimator; uint8_t *buffer;
 #if CONFIG_AIRSPY_FFT_SERVER
     bool fft_enabled;uint32_t fft_sequence;spy_fft_settings_t fft;iq_mixer_t iq_mixer;
     spy_spectrum_live_frame_t *fft_frame;uint8_t *fft_output;
@@ -104,8 +106,21 @@ static bool retune(connection_t *c,uint32_t hz)
     discard_pending(c);
     airspy_request_frequency(hz);
     int64_t deadline=esp_timer_get_time()+3000000;
-    while(airspy_connected() && airspy_frequency()!=hz && esp_timer_get_time()<deadline)vTaskDelay(1);
-    if(!airspy_connected() || airspy_frequency()!=hz) { diagnostics_event(false,"Retune failed: target=%" PRIu32 " Hz",hz);return false; }
+    bool superseded=false;
+    while(airspy_connected() && airspy_frequency()!=hz && esp_timer_get_time()<deadline) {
+        /* A newer request replaces this one. Waiting for a frequency that the
+         * writer no longer targets kept the stream stopped for seconds while a
+         * client dragged the waterfall, so resume and let the next command
+         * retune instead. */
+        if(airspy_requested_frequency()!=hz) { superseded=true;break; }
+        vTaskDelay(1);
+    }
+    if(!airspy_connected()) { diagnostics_event(false,"Retune failed: target=%" PRIu32 " Hz",hz);return false; }
+    if(superseded || airspy_frequency()!=hz) {
+        if(resume)start_iq(c);
+        diagnostics_event(true,"Retune %" PRIu32 " -> %" PRIu32 " Hz superseded after %" PRId64 " ms",previous,hz,(esp_timer_get_time()-tune_started)/1000);
+        return true;
+    }
     /* The synthesizer relocks in well under a millisecond; 20 ms covers the
      * first transfers after the command without adding a long audible gap to
      * every retune while the user drags the waterfall. */
@@ -175,7 +190,11 @@ static bool command(void *arg,uint32_t cmd,const uint8_t *body,uint32_t len)
         else if(!c->streaming) { discard_pending(c);c->streaming=true;start_iq(c); }
         break;
     case 2: if(value>AIRSPY_GAIN_MAX)return false;airspy_request_gain(value);break;
-    case 100: if(value!=2)return false; break; // only signed 16 bit is advertised
+    case 100: /* I/Q sample format: 1 = unsigned 8 bit, 2 = signed 16 bit */
+        if(value==2) c->iq_format=2;
+        else if(value==1 && uint8_allowed) c->iq_format=1;
+        else c->iq_format=2; /* unsupported request: keep sending 16-bit */
+        break;
     case 101: // IQ center; the Airspy LO has kHz steps
         if(value<500 || value>260000000)return false;
 #if CONFIG_AIRSPY_FFT_SERVER
@@ -212,7 +231,7 @@ static bool command(void *arg,uint32_t cmd,const uint8_t *body,uint32_t len)
 }
 static void serve_client(int sock)
 {
-    connection_t c={.socket=sock,.digital_gain=1.f}; spy_parser_t *parser=calloc(1,sizeof(*parser)); uint8_t *iq=malloc(BLOCK+20);
+    connection_t c={.socket=sock,.digital_gain=1.f,.iq_format=2}; spy_parser_t *parser=calloc(1,sizeof(*parser)); uint8_t *iq=malloc(BLOCK+20);
     c.decimator=calloc(1,sizeof(*c.decimator));
     if(!parser || !iq || !c.decimator)goto done;
     c.buffer=iq;
@@ -254,13 +273,26 @@ static void serve_client(int sock)
                 got=4*iq_decimator_process(c.decimator,(int16_t *)(iq+20),got/4,c.digital_gain);
                 uint32_t clipped=c.decimator->clipped_components-before;if(clipped) { portENTER_CRITICAL(&stats_lock);clipped_components+=clipped;portEXIT_CRITICAL(&stats_lock); }
                 if(got) {
-                    spy_make_header(iq,SPY_INT16_IQ|(c.digital_gain_db<<16),1,c.iq_sequence++,(uint32_t)got);
+                    size_t complex_samples=got/4;
+                    uint32_t type=SPY_INT16_IQ;
+                    if(c.iq_format==1) {
+                        /* Offset binary, mid-scale 128, one byte per component.
+                         * The header gain is unchanged, so a client that decodes
+                         * (byte-128)/(gain*128) recovers the same level. */
+                        uint8_t *p=iq+20;
+                        for(size_t i=0;i<got/2;i++) {
+                            int v=((int16_t *)p)[i]/256+128;
+                            p[i]=(uint8_t)(v<0?0:(v>255?255:v));
+                        }
+                        got/=2;type=SPY_UINT8_IQ;
+                    }
+                    spy_make_header(iq,type|(c.digital_gain_db<<16),1,c.iq_sequence++,(uint32_t)got);
                     int64_t started=esp_timer_get_time();
                     bool sent=send_all(c.socket,iq,got+20);
                     int64_t elapsed=esp_timer_get_time()-started;
                     uint32_t send_us=elapsed>UINT32_MAX?UINT32_MAX:(uint32_t)elapsed;
                     portENTER_CRITICAL(&stats_lock);
-                    if(sent)iq_stats.samples_sent+=got/4;
+                    if(sent)iq_stats.samples_sent+=complex_samples;
                     else iq_stats.send_failures++;
                     if(send_us>iq_stats.max_send_us)iq_stats.max_send_us=send_us;
                     portEXIT_CRITICAL(&stats_lock);

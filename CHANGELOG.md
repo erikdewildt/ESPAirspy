@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-21
+
+### Added
+- Optional 8-bit I/Q streaming, selected in Settings. It halves the network
+  traffic at the same sample rate and costs about 48 dB of dynamic range; the
+  client asks for the format, so it takes effect on the next connection.
+
+### Fixed
+- Abandon a retune as soon as a newer one replaces it. Waiting for a frequency
+  the writer no longer targets kept the I/Q stream stopped for up to three
+  seconds per command while a client dragged the waterfall.
+
 ## [0.6.7] - 2026-11-21
 
 ### Fixed

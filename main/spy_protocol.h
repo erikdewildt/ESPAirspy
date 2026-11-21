@@ -8,6 +8,7 @@
 #define SPY_DEVICE_INFO 0u
 #define SPY_CLIENT_SYNC 1u
 #define SPY_PONG 2u
+#define SPY_UINT8_IQ 100u
 #define SPY_INT16_IQ 101u
 #define SPY_UINT8_FFT 301u
 

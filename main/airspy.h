@@ -17,6 +17,8 @@ bool airspy_configuration_backup(uint8_t out[256]);
 const char *airspy_serial_number(void);
 uint32_t airspy_sample_rate(void);
 uint32_t airspy_frequency(void);
+/* Frequency the writer task is currently asked to tune to. */
+uint32_t airspy_requested_frequency(void);
 void airspy_request_gain(uint32_t gain);
 uint32_t airspy_gain(void);
 /* LNA / "postamp": 0 = off, 1 = +6 dB (SET_LNA, vendor request 13). */

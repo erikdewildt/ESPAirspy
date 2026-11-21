@@ -6,6 +6,8 @@ uint64_t spy_server_bytes_sent(void);
 uint32_t spy_server_connections(void);
 bool spy_server_client_connected(void);
 bool spy_server_listening(void);
+/* Allow clients to request 8-bit I/Q (half the bandwidth, about 48 dB less range). */
+void spy_server_set_uint8(bool allowed);
 esp_err_t spy_server_start(void);
 
 uint32_t spy_server_iq_sample_rate(void);

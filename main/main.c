@@ -100,6 +100,7 @@ void app_main(void)
     if (!usb_ready || airspy_start(usb_ready) != ESP_OK) { bootinfo_set_reason("receiver startup failed"); esp_restart(); }
     if (xSemaphoreTake(usb_ready, pdMS_TO_TICKS(10000)) != pdTRUE) { ESP_LOGE(TAG, "USB startup failed"); bootinfo_set_reason("receiver not ready"); esp_restart(); }
     airspy_set_dsp_options(appcfg.dc_block != 0, appcfg.iq_balance != 0);
+    spy_server_set_uint8(appcfg.iq_uint8 != 0);
     airspy_request_gain(appcfg.gain);
     airspy_request_lna(appcfg.lna);
     airspy_request_agc_threshold(appcfg.agc_threshold);

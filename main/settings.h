@@ -24,6 +24,7 @@ typedef struct {
     char     ntp[SETTINGS_NTP_COUNT][SETTINGS_NTP_HOST_LEN]; /* NTP server names */
     uint8_t  dc_block;   /* runtime DSP toggle */
     uint8_t  iq_balance; /* runtime DSP toggle */
+    uint8_t  iq_uint8;   /* allow 8-bit I/Q from clients */
     uint8_t  gain;       /* receiver gain index 0..9 (0 = AGC) */
     uint8_t  lna;        /* 0 = off, 1 = +6 dB postamp */
     uint8_t  agc_threshold; /* 0 = low, 1 = high */

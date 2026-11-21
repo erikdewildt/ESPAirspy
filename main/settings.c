@@ -52,6 +52,7 @@ void settings_defaults(settings_t *s)
     s->net_mode = SETTINGS_NET_DHCP;
     s->dc_block = default_dc();
     s->iq_balance = default_iq();
+    s->iq_uint8 = 0;      /* 16-bit unless the user asks for less traffic */
     s->gain = 0;            /* AGC */
     s->lna = 0;            /* off */
     s->agc_threshold = 0;  /* low */
@@ -73,6 +74,7 @@ esp_err_t settings_load(settings_t *s)
     if (nvs_get_u32(h, "dns", &u32) == ESP_OK) s->dns = u32;
     if (nvs_get_u8(h, "dc", &u8) == ESP_OK) s->dc_block = u8;
     if (nvs_get_u8(h, "iq", &u8) == ESP_OK) s->iq_balance = u8;
+    if (nvs_get_u8(h, "u8iq", &u8) == ESP_OK) s->iq_uint8 = u8 ? 1 : 0;
     if (nvs_get_u8(h, "gain", &u8) == ESP_OK) s->gain = u8;
     if (nvs_get_u8(h, "lna", &u8) == ESP_OK) s->lna = u8;
     if (nvs_get_u8(h, "thr", &u8) == ESP_OK) s->agc_threshold = u8;
@@ -105,6 +107,7 @@ esp_err_t settings_save(const settings_t *s)
     if (e == ESP_OK) e = nvs_set_u32(h, "dns", s->dns);
     if (e == ESP_OK) e = nvs_set_u8(h, "dc", s->dc_block);
     if (e == ESP_OK) e = nvs_set_u8(h, "iq", s->iq_balance);
+    if (e == ESP_OK) e = nvs_set_u8(h, "u8iq", s->iq_uint8 ? 1 : 0);
     if (e == ESP_OK) e = nvs_set_u8(h, "gain", s->gain);
     if (e == ESP_OK) e = nvs_set_u8(h, "lna", s->lna);
     if (e == ESP_OK) e = nvs_set_u8(h, "thr", s->agc_threshold);

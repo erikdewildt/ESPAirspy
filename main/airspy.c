@@ -119,6 +119,7 @@ void airspy_request_agc_threshold(uint32_t high) { atomic_store(&requested_thres
 uint32_t airspy_agc_threshold(void) { return atomic_load(&applied_thresh); }
 uint32_t airspy_sample_rate(void) { return atomic_load(&rate_hz); }
 uint32_t airspy_frequency(void) { return atomic_load(&tuned_hz); }
+uint32_t airspy_requested_frequency(void) { return atomic_load(&request_hz); }
 uint32_t airspy_dropped_blocks(void) { return atomic_load(&dropped); }
 uint32_t airspy_received_blocks(void) { return atomic_load(&received); }
 uint32_t airspy_usb_completions(void) { return atomic_load(&completions); }

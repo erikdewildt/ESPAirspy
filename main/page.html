@@ -432,6 +432,14 @@ canvas {width:100%;height:100%;display:block}
   </section>
 
   <section class="panel">
+    <div class="panel-h"><h2>I/Q stream</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">active after the client reconnects</span></div>
+    <div class="panel-b">
+      <label class="switch"><input type="checkbox" id="setUint8"><span>8-bit I/Q <small>· half the network traffic</small></span></label>
+      <p class="muted" style="margin:12px 0 0">Sends I/Q as 8-bit instead of 16-bit: two bytes per sample instead of four, so 96 kS/s drops from about 3.1 to 1.6 Mbit/s. The trade-off is dynamic range: roughly 48 dB instead of 96 dB, and a higher noise floor on weak signals. The client must request it; SDROxide does that by default. Reconnect the client after changing this.</p>
+    </div>
+  </section>
+
+  <section class="panel">
     <div class="panel-h"><h2>Experiments</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">applied immediately</span></div>
     <div class="panel-b">
       <label class="switch"><input type="checkbox" id="setDc"><span>DC blocker <small>· removes the DC spike at center</small></span></label>
@@ -500,6 +508,10 @@ canvas {width:100%;height:100%;display:block}
     <div class="panel-h"><h2>Release notes</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">semantic versioning</span></div>
     <div class="panel-b changelog">
       <p class="muted" style="margin:0 0 10px;font-size:13px">Current firmware version: <b id="changelogVersion">—</b></p>
+
+      <h3>0.7.0</h3>
+      <ul><li>Optional 8-bit I/Q streaming (half the network traffic) in Settings.</li>
+      <li>Abandon a retune that a newer one has replaced, instead of stalling the stream for seconds while dragging.</li></ul>
 
       <h3>0.6.7</h3>
       <ul><li>Gentler USB command retries.</li></ul>
@@ -913,6 +925,7 @@ async function loadSettings() {
     el('setNtp2').value = s.ntp2 || '';
     el('setDc').checked = !!s.dc_block;
     el('setIq').checked = !!s.iq_balance;
+    el('setUint8').checked = !!s.iq_uint8;
     el('setDc').disabled = !s.dc_available;
     el('setIq').disabled = !s.iq_available;
     el('setGain').value = String(s.gain ?? 0);
@@ -959,6 +972,7 @@ function settingsBody() {
   p.set('ntp2', el('setNtp2').value.trim());
   p.set('dc_block', el('setDc').checked ? '1' : '0');
   p.set('iq_balance', el('setIq').checked ? '1' : '0');
+  p.set('iq_uint8', el('setUint8').checked ? '1' : '0');
   p.set('gain', el('setGain').value);
   p.set('lna', el('setLna').checked ? '1' : '0');
   p.set('agc_threshold', el('setThreshold').value);

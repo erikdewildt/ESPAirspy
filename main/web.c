@@ -432,10 +432,10 @@ static esp_err_t settings_get(httpd_req_t *req)
         "{\"net_mode\":%u,\"ip\":\"%s\",\"netmask\":\"%s\",\"gateway\":\"%s\",\"dns\":\"%s\","
         "\"ntp1\":\"%s\",\"ntp2\":\"%s\","
         "\"dc_block\":%u,\"iq_balance\":%u,\"dc_available\":%d,\"iq_available\":%d,"
-        "\"gain\":%u,\"lna\":%u,\"agc_threshold\":%u,\"clock_synced\":%s}",
+        "\"gain\":%u,\"lna\":%u,\"agc_threshold\":%u,\"iq_uint8\":%u,\"clock_synced\":%s}",
         s.net_mode, ip, mask, gw, dns, s.ntp[0], s.ntp[1],
         s.dc_block ? 1 : 0, s.iq_balance ? 1 : 0, dc_avail, iq_avail,
-        s.gain, s.lna, s.agc_threshold, ntp_synced() ? "true" : "false");
+        s.gain, s.lna, s.agc_threshold, s.iq_uint8 ? 1 : 0, ntp_synced() ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_sendstr(req, json);
@@ -506,6 +506,7 @@ static esp_err_t settings_post(httpd_req_t *req)
     }
     if (form_value(body, "lna", val, sizeof(val))) s.lna = strtoul(val, NULL, 10) ? 1 : 0;
     if (form_value(body, "agc_threshold", val, sizeof(val))) s.agc_threshold = strtoul(val, NULL, 10) ? 1 : 0;
+    if (form_value(body, "iq_uint8", val, sizeof(val))) s.iq_uint8 = strtoul(val, NULL, 10) ? 1 : 0;
 
     if (s.net_mode == SETTINGS_NET_STATIC && (!s.ip || !s.netmask))
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Static mode needs IP and netmask");
@@ -522,6 +523,7 @@ static esp_err_t settings_post(httpd_req_t *req)
     airspy_request_gain(s.gain);
     airspy_request_lna(s.lna);
     airspy_request_agc_threshold(s.agc_threshold);
+    spy_server_set_uint8(s.iq_uint8 != 0); /* next client picks it up */
 
     bool restart = before.net_mode != s.net_mode || before.ip != s.ip || before.netmask != s.netmask ||
                    before.gateway != s.gateway || before.dns != s.dns;
