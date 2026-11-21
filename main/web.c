@@ -20,6 +20,7 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_core_dump.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_private/esp_clk.h"
@@ -113,6 +114,70 @@ static esp_err_t diagnostics_post(httpd_req_t *req)
     diagnostics_debug_set(body[0]=='1');diagnostics_event(false,"Debug logging %s",body[0]=='1'?"enabled":"disabled");
     return diagnostics_get(req);
 }
+/* The flash image is a 24-byte header followed by the ELF; find where the ELF
+ * starts so a download is a file tools can open directly. */
+static size_t coredump_elf_offset(const esp_partition_t *part, size_t offset, size_t size)
+{
+    uint8_t head[64];
+    size_t n = size < sizeof(head) ? size : sizeof(head);
+    if (esp_partition_read(part, offset, head, n) != ESP_OK) return 0;
+    for (size_t i = 0; i + 3 < n; i++)
+        if (head[i] == 0x7f && head[i + 1] == 'E' && head[i + 2] == 'L' && head[i + 3] == 'F') return i;
+    return 0;
+}
+static unsigned coredump_size(void)
+{
+    size_t addr = 0, size = 0;
+    if (esp_core_dump_image_get(&addr, &size) != ESP_OK || !size) return 0;
+    const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_COREDUMP, NULL);
+    if (!part) return 0;
+    size_t offset = addr - part->address;
+    if (offset + size > part->size) return 0;
+    return (unsigned)(size - coredump_elf_offset(part, offset, size));
+}
+/* Crash dump written by the panic handler into the coredump partition. */
+static esp_err_t coredump_get(httpd_req_t *req)
+{
+    size_t addr = 0, size = 0;
+    if (esp_core_dump_image_get(&addr, &size) != ESP_OK || size == 0)
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "No core dump stored");
+    const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_COREDUMP, NULL);
+    if (!part) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Core dump partition missing");
+    size_t offset = addr - part->address;
+    if (offset + size > part->size) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Core dump outside its partition");
+    size_t elf = coredump_elf_offset(part, offset, size);
+    offset += elf;
+    size -= elf;
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"espairspy-coredump.elf\"");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    uint8_t buf[1024];
+    for (size_t sent = 0; sent < size; ) {
+        size_t chunk = size - sent;
+        if (chunk > sizeof(buf)) chunk = sizeof(buf);
+        if (esp_partition_read(part, offset + sent, buf, chunk) != ESP_OK) return ESP_FAIL;
+        if (httpd_resp_send_chunk(req, (const char *)buf, chunk) != ESP_OK) return ESP_FAIL;
+        sent += chunk;
+    }
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
+static esp_err_t coredump_post(httpd_req_t *req)
+{
+    char header[8];
+    if (httpd_req_get_hdr_value_str(req, "X-Coredump", header, sizeof(header)) != ESP_OK)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing coredump header");
+    if (!strcmp(header, "test")) {
+        /* Diagnostic only: crash on demand so the dump path can be verified
+         * without waiting for a real fault. */
+        ESP_LOGE(TAG, "Test core dump requested; aborting");
+        abort();
+    }
+    if (strcmp(header, "erase"))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unknown coredump command");
+    if (esp_core_dump_image_erase() != ESP_OK)
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not erase the core dump");
+    return httpd_resp_sendstr(req, "{\"erased\":true}");
+}
 /* Last reset cause, for diagnostics and support. */
 static const char *reset_reason_name(void)
 {
@@ -165,7 +230,7 @@ static esp_err_t status_get(httpd_req_t *req)
         "\"internal_heap_total\":%zu,\"internal_heap_free\":%zu,"
         "\"iq_ring_lost_samples\":%" PRIu64 ",\"iq_ring_capacity_bytes\":%zu,\"iq_ring_peak_estimate_bytes\":%zu,"
         "\"iq_samples_sent\":%" PRIu64 ",\"iq_empty_reads\":%" PRIu32 ",\"iq_send_failures\":%" PRIu32 ",\"iq_max_send_us\":%" PRIu32 ","
-        "\"clock_synced\":%s,\"clock_epoch\":%" PRIu32 ",\"reset_reason\":\"%s\",\"last_restart\":\"%s\"}",
+        "\"clock_synced\":%s,\"clock_epoch\":%" PRIu32 ",\"reset_reason\":\"%s\",\"last_restart\":\"%s\",\"coredump_bytes\":%u}",
         spy_server_listening()?"true":"false", airspy_iq_streaming()?"true":"false",
         ethernet_mbps, ethernet_duplex, psram_state, chip_bytes,
         heap_caps_get_total_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
@@ -174,7 +239,7 @@ static esp_err_t status_get(httpd_req_t *req)
         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         ring_lost_samples,ring_capacity,ring_peak_estimate,
         iq.samples_sent,iq.empty_reads,iq.send_failures,iq.max_send_us,
-        ntp_synced()?"true":"false",ntp_epoch(),reset_reason_name(),bootinfo_previous_reason());
+        ntp_synced()?"true":"false",ntp_epoch(),reset_reason_name(),bootinfo_previous_reason(),coredump_size());
     if (added < 0 || (size_t)added >= sizeof(json) - pos) return ESP_ERR_INVALID_SIZE;
     httpd_resp_set_type(req,"application/json"); httpd_resp_set_hdr(req,"Cache-Control","no-store"); return httpd_resp_sendstr(req,json);
 }
@@ -541,7 +606,7 @@ esp_err_t web_start(esp_eth_handle_t ethernet)
     cfg.core_id = 0;
     cfg.task_priority = 3;
     httpd_handle_t server=NULL; esp_err_t e=httpd_start(&server,&cfg); if(e!=ESP_OK) return e;
-    const httpd_uri_t routes[]={ {.uri="/api/diagnostics/ws",.method=HTTP_GET,.handler=diagnostics_ws,.is_websocket=true,.ws_pre_handshake_cb=diagnostics_ws_origin}, {.uri="/api/diagnostics",.method=HTTP_GET,.handler=diagnostics_get}, {.uri="/api/diagnostics",.method=HTTP_POST,.handler=diagnostics_post}, {.uri="/",.method=HTTP_GET,.handler=index_get}, {.uri="/api/status",.method=HTTP_GET,.handler=status_get,.user_ctx=ethernet}, {.uri="/api/history",.method=HTTP_GET,.handler=history_get}, {.uri="/api/ota",.method=HTTP_POST,.handler=ota_post}, {.uri="/api/time",.method=HTTP_POST,.handler=time_post}, {.uri="/api/airspy/gain",.method=HTTP_POST,.handler=airspy_gain_post}, {.uri="/api/airspy/verify",.method=HTTP_POST,.handler=airspy_verify_post}, {.uri="/api/airspy/calibration",.method=HTTP_GET,.handler=airspy_calibration_get}, {.uri="/api/airspy/update",.method=HTTP_POST,.handler=airspy_update_post}, {.uri="/api/airspy/update-status",.method=HTTP_GET,.handler=airspy_update_status_get}, {.uri="/api/airspy/recover",.method=HTTP_POST,.handler=airspy_recover_post}, {.uri="/api/restart",.method=HTTP_POST,.handler=restart_post}, {.uri="/api/settings",.method=HTTP_GET,.handler=settings_get}, {.uri="/api/settings",.method=HTTP_POST,.handler=settings_post}, {.uri="/api/factory-reset",.method=HTTP_POST,.handler=factory_reset_post} };
+    const httpd_uri_t routes[]={ {.uri="/api/diagnostics/ws",.method=HTTP_GET,.handler=diagnostics_ws,.is_websocket=true,.ws_pre_handshake_cb=diagnostics_ws_origin}, {.uri="/api/diagnostics",.method=HTTP_GET,.handler=diagnostics_get}, {.uri="/api/diagnostics",.method=HTTP_POST,.handler=diagnostics_post}, {.uri="/",.method=HTTP_GET,.handler=index_get}, {.uri="/api/status",.method=HTTP_GET,.handler=status_get,.user_ctx=ethernet}, {.uri="/api/history",.method=HTTP_GET,.handler=history_get}, {.uri="/api/ota",.method=HTTP_POST,.handler=ota_post}, {.uri="/api/time",.method=HTTP_POST,.handler=time_post}, {.uri="/api/airspy/gain",.method=HTTP_POST,.handler=airspy_gain_post}, {.uri="/api/airspy/verify",.method=HTTP_POST,.handler=airspy_verify_post}, {.uri="/api/airspy/calibration",.method=HTTP_GET,.handler=airspy_calibration_get}, {.uri="/api/airspy/update",.method=HTTP_POST,.handler=airspy_update_post}, {.uri="/api/airspy/update-status",.method=HTTP_GET,.handler=airspy_update_status_get}, {.uri="/api/airspy/recover",.method=HTTP_POST,.handler=airspy_recover_post}, {.uri="/api/coredump",.method=HTTP_GET,.handler=coredump_get}, {.uri="/api/coredump",.method=HTTP_POST,.handler=coredump_post}, {.uri="/api/restart",.method=HTTP_POST,.handler=restart_post}, {.uri="/api/settings",.method=HTTP_GET,.handler=settings_get}, {.uri="/api/settings",.method=HTTP_POST,.handler=settings_post}, {.uri="/api/factory-reset",.method=HTTP_POST,.handler=factory_reset_post} };
     for(size_t i=0;i<sizeof(routes)/sizeof(routes[0]);i++) if((e=httpd_register_uri_handler(server,&routes[i]))!=ESP_OK) { httpd_stop(server); return e; }
 #if CONFIG_AIRSPY_FFT_CAPTURE_TEST
     const httpd_uri_t test={.uri="/api/fft-test",.method=HTTP_GET,.handler=fft_test_get};

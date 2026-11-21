@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include "../main/spy_server.c"
 void diagnostics_event(bool debug, const char *format, ...) { (void)debug; (void)format; }
+void bootinfo_set_reason(const char *reason) { (void)reason; }
 
 static uint32_t device_center=7000000, gain_index, dropped_blocks;
 static unsigned stream_reads;

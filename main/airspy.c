@@ -127,6 +127,7 @@ uint32_t airspy_usb_empty(void) { return atomic_load(&empty); }
 void airspy_request_frequency(uint32_t hz) { atomic_store(&request_hz,hz); }
 void airspy_set_streaming(bool on)
 {
+    bootinfo_set_reason(on?"stream on":"stream off");
 #if CONFIG_AIRSPY_SPECTRUM_CAPTURE_TEST || CONFIG_AIRSPY_FFT_SERVER
     if(on)spy_spectrum_live_discontinuity();
 #endif
@@ -280,7 +281,9 @@ static esp_err_t tune(uint32_t hz)
     uint32_t khz=(uint32_t)lround(adjusted/1000.0);
     if(khz<180) khz=180;
     uint8_t buf[4]={khz>>24,khz>>16,khz>>8,khz};
+    bootinfo_set_reason("tune command");
     esp_err_t e=lo_hz==khz*1000?ESP_OK:control(0x40,2,0,0,buf,sizeof(buf));
+    if(e==ESP_OK)bootinfo_set_reason("tune done");
     if(e==ESP_OK) {
         if(lo_hz!=khz*1000) {
             uint8_t delta[4]={0};uint16_t size=0;frequency_delta=0;

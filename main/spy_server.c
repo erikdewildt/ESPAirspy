@@ -2,6 +2,7 @@
 #include "diagnostics.h"
 #include "spy_protocol.h"
 #include "airspy.h"
+#include "bootinfo.h"
 #include "iq_decimator.h"
 #if CONFIG_AIRSPY_FFT_SERVER
 #include "iq_mixer.h"
@@ -100,7 +101,7 @@ static bool retune(connection_t *c,uint32_t hz)
     if(hz==airspy_frequency())return true;
     int64_t tune_started=esp_timer_get_time();
     uint32_t previous=airspy_frequency();
-    bool resume=c->streaming;airspy_set_streaming(false);
+    bool resume=c->streaming;bootinfo_set_reason("retune stop");airspy_set_streaming(false);
     /* Check after the producer stops so a retune cannot hide a pending drop. */
     if(resume && iq_overrun(c))return false;
     discard_pending(c);
@@ -126,6 +127,7 @@ static bool retune(connection_t *c,uint32_t hz)
      * every retune while the user drags the waterfall. */
     vTaskDelay(pdMS_TO_TICKS(20));
     if(resume)start_iq(c);
+    bootinfo_set_reason("retune resumed");
     diagnostics_event(true,"Retune %" PRIu32 " -> %" PRIu32 " Hz in %" PRId64 " ms",previous,hz,(esp_timer_get_time()-tune_started)/1000);
     return true;
 }

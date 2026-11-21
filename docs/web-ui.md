@@ -84,6 +84,28 @@ low-priority task. The queue is bounded; serial messages can be dropped if the
 console is too slow. These are selected application events, not a mirror of
 every serial log line.
 
+## Core dump
+
+A panic writes a core dump to the `coredump` partition (1 MiB at the end of the
+flash). The System page shows how much is stored, offers a download and can
+clear it; the same is available without the browser:
+
+- `GET /api/coredump` returns the ELF image (`404` when nothing is stored).
+  The flash header is stripped, so the file opens directly in a tool.
+- `POST /api/coredump` with `X-Coredump: erase` clears the partition.
+- `POST /api/coredump` with `X-Coredump: test` aborts deliberately: a
+  diagnostic for checking the whole path without waiting for a real fault.
+
+Decode a dump against the matching application image:
+
+```sh
+riscv32-esp-elf-gdb -batch -ex "thread apply all bt" \
+    build-p4/ESPAirspy.elf espairspy-coredump.elf
+```
+
+`idf.py coredump-info` reads the dump over the serial port instead, which needs
+the esp-coredump package.
+
 ## Clock
 
 The device sets its clock over NTP. Two servers can be entered under

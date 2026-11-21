@@ -338,6 +338,18 @@ canvas {width:100%;height:100%;display:block}
       <div class="kv"><span>ESP-IDF</span><b id="idf">—</b></div>
     </div></div>
   </section>
+  <section class="panel">
+    <div class="panel-h"><h2>Core dump</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">from the last crash</span></div>
+    <div class="panel-b">
+      <p class="muted" id="coredumpNote" style="margin:0 0 12px">No core dump stored.</p>
+      <div class="file-row">
+        <a id="coredumpLink" href="/api/coredump" download hidden><button type="button" class="primary" style="pointer-events:none">Download core dump</button></a>
+        <button id="coredumpErase" type="button" hidden>Clear core dump</button>
+      </div>
+      <pre id="coredumpResult" role="status"></pre>
+      <p class="muted" style="margin:12px 0 0">A crash is written to the <code>coredump</code> partition. Decode it with <code>esp-coredump info_corefile</code> and the matching <code>ESPAirspy.elf</code>.</p>
+    </div>
+  </section>
   <section class="panel"><div class="panel-h"><h2>Diagnostic summary</h2></div><div class="panel-b">
     <button id="copyDiagnostics" type="button" disabled>Copy diagnostics</button>
     <pre id="copyResult" role="status"></pre>
@@ -508,6 +520,12 @@ canvas {width:100%;height:100%;display:block}
     <div class="panel-h"><h2>Release notes</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">semantic versioning</span></div>
     <div class="panel-b changelog">
       <p class="muted" style="margin:0 0 10px;font-size:13px">Current firmware version: <b id="changelogVersion">—</b></p>
+
+      <h3>0.8.0</h3>
+      <ul><li>Core dumps after a crash, downloadable from the System page or <code>/api/coredump</code>.</li></ul>
+
+      <h3>0.7.1</h3>
+      <ul><li>Crash breadcrumbs in the restart reason.</li></ul>
 
       <h3>0.7.0</h3>
       <ul><li>Optional 8-bit I/Q streaming (half the network traffic) in Settings.</li>
@@ -797,6 +815,12 @@ function renderStatus(s) {
     ? new Date(s.clock_epoch * 1000).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', hour12: false })
     : 'Not synchronised';
   el('systemReset').textContent = (s.reset_reason || 'Unknown') + (s.last_restart ? ' · ' + s.last_restart : '');
+  const dumpBytes = Number(s.coredump_bytes || 0);
+  el('coredumpNote').textContent = dumpBytes
+    ? 'A core dump of ' + (dumpBytes / 1024).toFixed(1) + ' KiB is stored from the last crash.'
+    : 'No core dump stored.';
+  el('coredumpLink').hidden = !dumpBytes;
+  el('coredumpErase').hidden = !dumpBytes;
   el('systemHeap').textContent = Number.isFinite(s.internal_heap_free) ? kib(s.internal_heap_free) : 'Unavailable';
   el('systemPsram').textContent = s.psram_state === 'active' ? mb(s.psram_heap_free) : 'Unavailable';
   el('changelogVersion').textContent = s.version;
@@ -875,6 +899,18 @@ async function poll() {
     if (!document.hidden) statusTimer = setTimeout(poll, delay);
   }
 }
+
+el('coredumpErase').onclick = async () => {
+  const out = el('coredumpResult');
+  try {
+    const r = await fetch('/api/coredump', { method: 'POST', headers: { 'X-Coredump': 'erase' } });
+    if (!r.ok) throw Error(await r.text());
+    out.textContent = 'Core dump cleared.';
+    await poll();
+  } catch (e) {
+    out.textContent = 'Could not clear the core dump: ' + e.message;
+  }
+};
 
 el('copyDiagnostics').onclick = async () => {
   if (!latest || !el('freshness').hidden) return;

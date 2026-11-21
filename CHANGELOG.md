@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-21
+
+### Added
+- Core dumps to a `coredump` flash partition after a panic, with
+  `GET /api/coredump` to download the ELF, `POST /api/coredump` (`X-Coredump:
+  erase`) to clear it, and a System page panel that shows the stored size.
+  Requires the new partition table; an app-only OTA does not install it. The
+  download is the bare ELF (the flash header is stripped), and a diagnostic
+  `X-Coredump: test` request crashes on demand to check the path.
+
+## [0.7.1] - 2026-11-21
+
+### Added
+- Record the last stream or tuning step in RTC memory, so a reset without a
+  panic message still shows where it happened on the next boot.
+
 ## [0.7.0] - 2026-11-21
 
 ### Added
