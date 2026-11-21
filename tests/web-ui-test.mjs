@@ -51,10 +51,17 @@ const status = {
   input_iq_samples:9000, input_near_rail:0, mixer_clipped_components:0, digital_clipped_components:0,
   spy_connections:0, spy_bytes:0, ip:'192.0.2.80', serial:'secret fixture', tasks:14,
 };
-let offline = false, historyFailed = false, copied;
+let offline = false, historyFailed = false, copied, socket;
+class FakeSocket {
+  static OPEN = 1;
+  constructor(url) { this.url = url; this.readyState = 1; this.sent = []; socket = this; }
+  send(value) { this.sent.push(value); }
+  close() { this.readyState = 3; }
+}
 const context = vm.createContext({
   document, window:{addEventListener() {}}, performance, AbortController, URLSearchParams,
-  location:{hostname:'192.0.2.80'}, matchMedia:() => ({matches:false,addEventListener() {}}),
+  WebSocket:FakeSocket, setInterval:() => 1, clearInterval() {},
+  location:{hostname:'192.0.2.80',host:'192.0.2.80',protocol:'http:'}, matchMedia:() => ({matches:false,addEventListener() {}}),
   setTimeout: () => 1, clearTimeout() {}, confirm: () => true,
   localStorage:{getItem:key => theme.get(key),setItem:(key,value) => theme.set(key,value)},
   navigator:{clipboard:{writeText:async value => { copied = value; }}},
@@ -65,6 +72,7 @@ const context = vm.createContext({
     if (path === '/api/status') data = {...status};
     else if (path.startsWith('/api/history?')) { data = {samples:[]}; ok = !historyFailed; }
     else if (path === '/api/spectrum-stats') ok = false;
+    else if (path === '/api/diagnostics') data = {debug: options?.body === '1'};
     else if (path === '/api/settings' && options.method === 'POST') data = {saved:true,restart_required:true};
     else if (path === '/api/settings') data = {net_mode:0,gain:0,dc_available:1};
     else if (path !== '/api/restart') throw Error('Unexpected route ' + path);
@@ -131,4 +139,15 @@ await get('saveSettings').onclick();
 assert.equal(get('saveRestart').hidden, false);
 await get('saveRestart').onclick();
 assert(requests.some(r => r.path === '/api/restart' && r.method === 'POST'));
+open('diagnostics');
+await setImmediate();
+assert.equal(socket.url, 'ws://192.0.2.80/api/diagnostics/ws');
+socket.onopen(); assert.deepEqual(socket.sent, ['s']);
+socket.onmessage({data:'INFO connected\n'}); assert.equal(get('logOutput').textContent, 'INFO connected\n');
+get('debugLogging').checked = true;
+await get('debugLogging').onchange({target:get('debugLogging')});
+assert(requests.some(r => r.path === '/api/diagnostics' && r.body === '1'));
+get('logPause').onclick(); socket.onmessage({data:'changed'});
+assert.equal(get('logOutput').textContent, 'INFO connected\n');
+open('overview'); assert.equal(socket.readyState, 3);
 console.log('PASS web UI navigation, theme, status, history, privacy, visibility and settings');

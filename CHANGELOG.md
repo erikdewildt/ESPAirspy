@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-21
+
+### Added
+- Live diagnostic event log over WebSocket with optional tuning and transport detail.
+
+
 ### Documentation
 
 - Archive outdated dashboard imagery and align the build, hardware and firmware

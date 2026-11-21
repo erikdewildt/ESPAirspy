@@ -144,6 +144,7 @@ canvas {width:100%;height:100%;display:block}
   <button type="button" data-panel="statistics">Streaming</button>
   <button type="button" data-panel="receiver">Receiver</button>
   <button type="button" data-panel="system">System</button>
+  <button type="button" data-panel="diagnostics">Diagnostics</button>
   <button type="button" data-panel="update">Firmware</button>
   <button type="button" data-panel="settings">Settings</button>
   <button type="button" data-panel="changelog">Changelog</button>
@@ -342,6 +343,19 @@ canvas {width:100%;height:100%;display:block}
   </div></section>
 </section>
 
+<section id="panel-diagnostics" data-view hidden>
+  <h1 class="page-heading" tabindex="-1">Diagnostics</h1>
+  <section class="panel"><div class="panel-h"><h2>Live event log</h2><span id="logStatus" role="status">Disconnected</span></div>
+    <div class="panel-b">
+      <p class="muted">Recent events are kept in memory until restart. Debug adds tuning and slow-send details and resets to off after restart.</p>
+      <label><input id="debugLogging" type="checkbox"> Enable debug logging</label>
+      <div><button id="logPause" type="button" aria-pressed="false">Pause display</button> <button id="logClear" type="button">Clear display</button> <button id="logCopy" type="button">Copy log</button></div>
+      <p id="logResult" role="status"></p>
+      <pre id="logOutput" tabindex="0" aria-label="Diagnostic event log" style="height:22em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+    </div>
+  </section>
+</section>
+
 <!-- ================= Update ================= -->
 <section id="panel-update" data-view hidden>
   <h1 class="page-heading" tabindex="-1">Firmware</h1>
@@ -479,6 +493,9 @@ canvas {width:100%;height:100%;display:block}
     <div class="panel-h"><h2>Release notes</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">semantic versioning</span></div>
     <div class="panel-b changelog">
       <p class="muted" style="margin:0 0 10px;font-size:13px">Current firmware version: <b id="changelogVersion">—</b></p>
+
+      <h3>0.5.0</h3>
+      <ul><li>Added a live diagnostic event log and optional debug details.</li></ul>
 
       <h3>0.4.0</h3>
       <ul>
@@ -943,6 +960,30 @@ el('factoryReset').onclick = async () => {
   } catch (e) { o.textContent = 'Reset failed: ' + e.message; }
 };
 
+let logSocket = null, logTimer = null, logPaused = false, logClearedSnapshot = '';
+function stopLog() { clearInterval(logTimer); logTimer = null; if (logSocket) { const ws = logSocket; logSocket = null; ws.close(); } }
+async function startLog() {
+  stopLog();
+  try { const state = await readApi('/api/diagnostics'); el('debugLogging').checked = state.debug; }
+  catch (e) { el('logStatus').textContent = 'Unable to read debug setting'; return; }
+  if (activeView !== 'diagnostics' || document.hidden) return;
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/diagnostics/ws');
+  logSocket = ws;
+  ws.onopen = () => { el('logStatus').textContent = 'Live'; ws.send('s'); logTimer = setInterval(() => { if (ws.readyState === WebSocket.OPEN && !logPaused) ws.send('s'); }, 1000); };
+  ws.onmessage = event => { if (!logPaused) { const text = String(event.data); el('logOutput').textContent = text.startsWith(logClearedSnapshot) ? text.slice(logClearedSnapshot.length) : text; } };
+  ws.onclose = () => { if (logSocket === ws) { logSocket = null; clearInterval(logTimer); el('logStatus').textContent = 'Disconnected — reopen Diagnostics to retry'; } };
+  ws.onerror = () => { el('logStatus').textContent = 'Connection error'; };
+}
+el('debugLogging').onchange = async event => {
+  const input = event.target; input.disabled = true;
+  try { await readApi('/api/diagnostics', {method:'POST', headers:{'X-Diagnostics':'1'}, body:input.checked ? '1' : '0'}); el('logResult').textContent = 'Debug setting updated.'; }
+  catch (e) { input.checked = !input.checked; el('logResult').textContent = 'Could not update debug setting: ' + e.message; }
+  finally { input.disabled = false; }
+};
+el('logPause').onclick = () => { logPaused = !logPaused; el('logPause').textContent = logPaused ? 'Resume display' : 'Pause display'; el('logPause').setAttribute('aria-pressed', String(logPaused)); };
+el('logClear').onclick = () => { logClearedSnapshot += el('logOutput').textContent; el('logOutput').textContent = ''; };
+el('logCopy').onclick = async () => { try { await navigator.clipboard.writeText(el('logOutput').textContent); el('logResult').textContent = 'Log copied.'; } catch (_) { el('logResult').textContent = 'Select the log text and copy it manually.'; el('logOutput').focus(); } };
+
 document.querySelectorAll('[data-panel]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-panel]').forEach(v => {
     const active = v === b;
@@ -950,7 +991,9 @@ document.querySelectorAll('[data-panel]').forEach(b => b.onclick = () => {
     if (active) v.setAttribute('aria-current', 'page'); else v.removeAttribute('aria-current');
   });
   document.querySelectorAll('[data-view]').forEach(v => v.hidden = v.id !== 'panel-' + b.dataset.panel);
+  if (activeView === 'diagnostics') stopLog();
   activeView = b.dataset.panel;
+  if (activeView === 'diagnostics') void startLog();
   el('panel-' + activeView).querySelector('h1').focus();
   if (activeView === 'statistics') { graph(); void poll(); }
   if (b.dataset.panel === 'settings') loadSettings();
@@ -970,6 +1013,7 @@ document.querySelector('[data-range="5m"]').setAttribute('aria-pressed', 'true')
 window.addEventListener('resize', graph);
 document.addEventListener('visibilitychange', () => {
   clearTimeout(statusTimer);
+  if (document.hidden) stopLog(); else if (activeView === 'diagnostics') void startLog();
   if (!document.hidden) { lastUsb = null; void poll(); }
 });
 void poll();

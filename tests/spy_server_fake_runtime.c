@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 #include "../main/spy_server.c"
+void diagnostics_event(bool debug, const char *format, ...) { (void)debug; (void)format; }
 static uint32_t center=7000000,gain_value,stage;
 static bool is_streaming,fft_on;
 static uint64_t samples;

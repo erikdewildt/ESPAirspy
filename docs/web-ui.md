@@ -66,3 +66,17 @@ the desktop dashboard loaded on a Unit PoE-P4 running 0.4.0 after ESP OTA.
 Overview showed the Airspy connected and SpyServer listening with no active
 client. Mobile and tablet behavior on the device and the effect on live I/Q
 streaming remain unverified.
+
+## Live diagnostics
+
+The Diagnostics page shows a bounded, in-memory event history over a WebSocket.
+It records connection and I/Q-overrun events by default. Enable debug logging
+for retune duration and slow I/Q send details. Debug is off after each reboot,
+and the history is lost on reboot. The clear button clears the browser view;
+it does not erase the device history. The display can be paused and copied.
+
+The WebSocket is opened only while the page is visible and requests a snapshot
+once per second. Its activity and diagnostic formatting may affect timing;
+compare streaming with Diagnostics closed as well. Like the existing dashboard,
+the endpoint has no authentication and is intended for a trusted network.
+These are selected application events, not a mirror of every serial log line.

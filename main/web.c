@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <sys/time.h>
 #include "metrics.h"
+#include "diagnostics.h"
 #include "airspy.h"
 #include "airspy_update.h"
 #include "airspy_update_check.h"
@@ -66,6 +67,50 @@ static esp_err_t fft_test_get(httpd_req_t *req)
     httpd_resp_set_type(req,"application/octet-stream");esp_err_t e=httpd_resp_send(req,(const char *)frame,sizeof(*frame));free(frame);return e;
 }
 #endif
+/* One bounded snapshot per client request; no socket writes in the I/Q path. */
+static esp_err_t diagnostics_ws_origin(httpd_req_t *req)
+{
+    char origin[160],host[128],expected[160];
+    size_t length=httpd_req_get_hdr_value_len(req,"Origin");
+    if(!length)return ESP_OK;
+    if(length>=sizeof(origin) || httpd_req_get_hdr_value_str(req,"Origin",origin,sizeof(origin))!=ESP_OK ||
+       httpd_req_get_hdr_value_str(req,"Host",host,sizeof(host))!=ESP_OK)return ESP_FAIL;
+    snprintf(expected,sizeof(expected),"http://%s",host);
+    if(!strcmp(origin,expected))return ESP_OK;
+    snprintf(expected,sizeof(expected),"https://%s",host);
+    return !strcmp(origin,expected)?ESP_OK:ESP_FAIL;
+}
+static esp_err_t diagnostics_ws(httpd_req_t *req)
+{
+    if(req->method==HTTP_GET)return ESP_OK;
+    httpd_ws_frame_t in={0};
+    esp_err_t e=httpd_ws_recv_frame(req,&in,0);
+    if(e!=ESP_OK)return e;
+    if(in.type==HTTPD_WS_TYPE_CLOSE)return ESP_OK;
+    if(in.type!=HTTPD_WS_TYPE_TEXT || in.len!=1)return ESP_FAIL;
+    uint8_t request[1];in.payload=request;
+    if((e=httpd_ws_recv_frame(req,&in,sizeof(request)))!=ESP_OK)return e;
+    if(request[0]!='s')return ESP_FAIL;
+    char *snapshot=malloc(48*160+1);if(!snapshot)return ESP_ERR_NO_MEM;
+    size_t n=diagnostics_snapshot(snapshot,48*160+1);
+    httpd_ws_frame_t out={.type=HTTPD_WS_TYPE_TEXT,.payload=(uint8_t *)snapshot,.len=n};
+    e=httpd_ws_send_frame(req,&out);free(snapshot);return e;
+}
+static esp_err_t diagnostics_get(httpd_req_t *req)
+{
+    httpd_resp_set_type(req,"application/json");httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    return httpd_resp_sendstr(req,diagnostics_debug_enabled()?"{\"debug\":true}":"{\"debug\":false}");
+}
+static esp_err_t diagnostics_post(httpd_req_t *req)
+{
+    char header[8],body[2];
+    if(httpd_req_get_hdr_value_str(req,"X-Diagnostics",header,sizeof(header))!=ESP_OK || strcmp(header,"1"))
+        return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Missing diagnostics header");
+    if(req->content_len!=1 || httpd_req_recv(req,body,1)!=1 || (body[0]!='0' && body[0]!='1'))
+        return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid debug setting");
+    diagnostics_debug_set(body[0]=='1');diagnostics_event(false,"Debug logging %s",body[0]=='1'?"enabled":"disabled");
+    return diagnostics_get(req);
+}
 static esp_err_t status_get(httpd_req_t *req)
 {
     char json[2048]; metrics_snapshot_t m; metrics_snapshot(&m);
@@ -449,12 +494,12 @@ static esp_err_t settings_post(httpd_req_t *req)
 
 esp_err_t web_start(esp_eth_handle_t ethernet)
 {
-    httpd_config_t cfg=HTTPD_DEFAULT_CONFIG(); cfg.stack_size=8192; cfg.recv_wait_timeout=15;cfg.max_uri_handlers=20;
+    httpd_config_t cfg=HTTPD_DEFAULT_CONFIG(); cfg.stack_size=8192; cfg.recv_wait_timeout=15;cfg.max_uri_handlers=24;
     // Serialize history on the network core and give the I/Q sender priority.
     cfg.core_id = 0;
     cfg.task_priority = 3;
     httpd_handle_t server=NULL; esp_err_t e=httpd_start(&server,&cfg); if(e!=ESP_OK) return e;
-    const httpd_uri_t routes[]={ {.uri="/",.method=HTTP_GET,.handler=index_get}, {.uri="/api/status",.method=HTTP_GET,.handler=status_get,.user_ctx=ethernet}, {.uri="/api/history",.method=HTTP_GET,.handler=history_get}, {.uri="/api/ota",.method=HTTP_POST,.handler=ota_post}, {.uri="/api/time",.method=HTTP_POST,.handler=time_post}, {.uri="/api/airspy/gain",.method=HTTP_POST,.handler=airspy_gain_post}, {.uri="/api/airspy/verify",.method=HTTP_POST,.handler=airspy_verify_post}, {.uri="/api/airspy/calibration",.method=HTTP_GET,.handler=airspy_calibration_get}, {.uri="/api/airspy/update",.method=HTTP_POST,.handler=airspy_update_post}, {.uri="/api/airspy/update-status",.method=HTTP_GET,.handler=airspy_update_status_get}, {.uri="/api/airspy/recover",.method=HTTP_POST,.handler=airspy_recover_post}, {.uri="/api/restart",.method=HTTP_POST,.handler=restart_post}, {.uri="/api/settings",.method=HTTP_GET,.handler=settings_get}, {.uri="/api/settings",.method=HTTP_POST,.handler=settings_post}, {.uri="/api/factory-reset",.method=HTTP_POST,.handler=factory_reset_post} };
+    const httpd_uri_t routes[]={ {.uri="/api/diagnostics/ws",.method=HTTP_GET,.handler=diagnostics_ws,.is_websocket=true,.ws_pre_handshake_cb=diagnostics_ws_origin}, {.uri="/api/diagnostics",.method=HTTP_GET,.handler=diagnostics_get}, {.uri="/api/diagnostics",.method=HTTP_POST,.handler=diagnostics_post}, {.uri="/",.method=HTTP_GET,.handler=index_get}, {.uri="/api/status",.method=HTTP_GET,.handler=status_get,.user_ctx=ethernet}, {.uri="/api/history",.method=HTTP_GET,.handler=history_get}, {.uri="/api/ota",.method=HTTP_POST,.handler=ota_post}, {.uri="/api/time",.method=HTTP_POST,.handler=time_post}, {.uri="/api/airspy/gain",.method=HTTP_POST,.handler=airspy_gain_post}, {.uri="/api/airspy/verify",.method=HTTP_POST,.handler=airspy_verify_post}, {.uri="/api/airspy/calibration",.method=HTTP_GET,.handler=airspy_calibration_get}, {.uri="/api/airspy/update",.method=HTTP_POST,.handler=airspy_update_post}, {.uri="/api/airspy/update-status",.method=HTTP_GET,.handler=airspy_update_status_get}, {.uri="/api/airspy/recover",.method=HTTP_POST,.handler=airspy_recover_post}, {.uri="/api/restart",.method=HTTP_POST,.handler=restart_post}, {.uri="/api/settings",.method=HTTP_GET,.handler=settings_get}, {.uri="/api/settings",.method=HTTP_POST,.handler=settings_post}, {.uri="/api/factory-reset",.method=HTTP_POST,.handler=factory_reset_post} };
     for(size_t i=0;i<sizeof(routes)/sizeof(routes[0]);i++) if((e=httpd_register_uri_handler(server,&routes[i]))!=ESP_OK) { httpd_stop(server); return e; }
 #if CONFIG_AIRSPY_FFT_CAPTURE_TEST
     const httpd_uri_t test={.uri="/api/fft-test",.method=HTTP_GET,.handler=fft_test_get};

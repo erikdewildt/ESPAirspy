@@ -1,4 +1,5 @@
 #include "spy_server.h"
+#include "diagnostics.h"
 #include "spy_protocol.h"
 #include "airspy.h"
 #include "iq_decimator.h"
@@ -65,6 +66,7 @@ static bool iq_overrun(const connection_t *c)
 {
     if(airspy_dropped_blocks()==c->iq_drops_at_start)return false;
     ESP_LOGW(TAG,"I/Q input overrun; closing discontinuous stream");
+    diagnostics_event(false,"I/Q overrun: dropped blocks=%" PRIu32 "; closing connection",airspy_dropped_blocks());
     return true;
 }
 static void discard_pending(connection_t *c)
@@ -94,6 +96,8 @@ static bool send_sync(connection_t *c)
 static bool retune(connection_t *c,uint32_t hz)
 {
     if(hz==airspy_frequency())return true;
+    int64_t tune_started=esp_timer_get_time();
+    uint32_t previous=airspy_frequency();
     bool resume=c->streaming;airspy_set_streaming(false);
     /* Check after the producer stops so a retune cannot hide a pending drop. */
     if(resume && iq_overrun(c))return false;
@@ -101,9 +105,10 @@ static bool retune(connection_t *c,uint32_t hz)
     airspy_request_frequency(hz);
     int64_t deadline=esp_timer_get_time()+3000000;
     while(airspy_connected() && airspy_frequency()!=hz && esp_timer_get_time()<deadline)vTaskDelay(1);
-    if(!airspy_connected() || airspy_frequency()!=hz)return false;
+    if(!airspy_connected() || airspy_frequency()!=hz) { diagnostics_event(false,"Retune failed: target=%" PRIu32 " Hz",hz);return false; }
     vTaskDelay(pdMS_TO_TICKS(50));
     if(resume)start_iq(c);
+    diagnostics_event(true,"Retune %" PRIu32 " -> %" PRIu32 " Hz in %" PRId64 " ms",previous,hz,(esp_timer_get_time()-tune_started)/1000);
     return true;
 }
 #if CONFIG_AIRSPY_FFT_SERVER
@@ -225,7 +230,7 @@ static void serve_client(int sock)
     int64_t hello_deadline=esp_timer_get_time()+10000000;
     spy_parser_init(parser);
     atomic_store(&current_stage,0);atomic_store(&current_iq_frequency,0);atomic_store(&client_connected,true); atomic_fetch_add(&connections,1);
-    ESP_LOGI(TAG,"Client connected");
+    ESP_LOGI(TAG,"Client connected");diagnostics_event(false,"SpyServer client connected");
     while(airspy_connected()) {
         if(!c.hello && esp_timer_get_time()>hello_deadline) { ESP_LOGW(TAG,"Client handshake timed out"); break; }
         fd_set set;FD_ZERO(&set);FD_SET(sock,&set);struct timeval wait={.tv_sec=0,.tv_usec=c.streaming?0:10000};
@@ -256,7 +261,8 @@ static void serve_client(int sock)
                     else iq_stats.send_failures++;
                     if(send_us>iq_stats.max_send_us)iq_stats.max_send_us=send_us;
                     portEXIT_CRITICAL(&stats_lock);
-                    if(!sent)break;
+                    if(!sent) { diagnostics_event(false,"I/Q send failed (errno=%d)",errno);break; }
+                    if(send_us>=50000)diagnostics_event(true,"Slow I/Q send: %" PRIu32 " us",send_us);
                 }
             } else {
                 portENTER_CRITICAL(&stats_lock);iq_stats.empty_reads++;portEXIT_CRITICAL(&stats_lock);
@@ -266,7 +272,7 @@ static void serve_client(int sock)
 #endif
         }
     }
-    ESP_LOGI(TAG,"Client disconnected");
+    ESP_LOGI(TAG,"Client disconnected");diagnostics_event(false,"SpyServer client disconnected");
 done:
     atomic_store(&client_connected,false);
     airspy_set_streaming(false);
