@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-11-21
+
+### Fixed
+- Stop resetting the live spectrum lane when a block is dropped. Drops are gaps
+  in the display input, not retunes, and treating them as such made the worker
+  reconfigure its filters on every drop and starve the lane.
+- Restart the FFT accumulation after a gap instead of rebuilding the tuning.
+- Yield once per eight processed blocks rather than once per block, which used
+  to cap the lane below the USB block rate.
+
 ## [0.8.1] - 2026-11-21
 
 ### Changed

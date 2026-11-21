@@ -52,6 +52,11 @@ static bool process(spy_spectrum_t *s,const int16_t *iq,size_t samples,uint32_t 
     }
     return ready;
 }
+void spy_spectrum_restart_frame(spy_spectrum_t *s)
+{
+    if(!s)return;
+    s->filled=0;s->skip=0;
+}
 bool spy_spectrum_process(spy_spectrum_t *s,const int16_t *iq,size_t samples,uint32_t center,uint8_t *frame,float offset,float range)
 { return process(s,iq,samples,center,frame,NULL,offset,range); }
 bool spy_spectrum_process_db(spy_spectrum_t *s,const int16_t *iq,size_t samples,uint32_t center,float *frame_db)

@@ -37,15 +37,20 @@ static void worker(void *arg)
 {
     live_t *s=arg;
     bool have_previous=false;
+    unsigned burst=0;
     uint32_t last_sequence=0,last_epoch=0,last_center=0,last_rate=0,frame_sequence=0;
     spy_spectrum_init(s->spectrum);
     for (;;) {
         block_t *b;
         if(xQueueReceive(s->ready,&b,portMAX_DELAY)!=pdTRUE)continue;
         int64_t started=esp_timer_get_time();
-        if(!have_previous || b->sequence!=last_sequence+1 || b->epoch!=last_epoch || b->center!=last_center || b->rate!=last_rate) {
+        if(!have_previous || b->epoch!=last_epoch || b->center!=last_center || b->rate!=last_rate) {
             if(have_previous)atomic_fetch_add(&s->resets,1);
             have_previous=spy_spectrum_configure(s->spectrum,b->rate,b->epoch&7u,b->center);
+        } else if(b->sequence!=last_sequence+1) {
+            /* A block went missing: start a fresh frame so the FFT is not built
+             * across the gap, but keep the filter and tuning state. */
+            spy_spectrum_restart_frame(s->spectrum);
         }
         last_sequence=b->sequence;last_epoch=b->epoch;last_center=b->center;last_rate=b->rate;
         if(have_previous && spy_spectrum_process_db(s->spectrum,b->iq,b->count,b->center,s->result->bins_db)) {
@@ -53,12 +58,11 @@ static void worker(void *arg)
             s->result->stage=b->epoch&7u;s->result->sequence=frame_sequence++;s->result->epoch=b->epoch;
             xQueueOverwrite(s->results,s->result);atomic_fetch_add(&s->frames,1);
         }
-        /* When the queue is backed up the worker would otherwise run without a
-         * break on this core. Starving the idle task there trips the task
-         * watchdog and, after a few seconds, resets the chip; one tick per
-         * backlogged block keeps the display rate high enough and the idle
-         * task alive. */
-        if(uxQueueMessagesWaiting(s->ready)>0)vTaskDelay(1);
+        /* A long burst with a backed-up queue would otherwise run without a
+         * break on this core and starve the idle task. Pause once per few
+         * blocks instead of once per block, which used to cap the lane well
+         * below the USB block rate and make it drop most of its input. */
+        if(++burst>=8) { burst=0;vTaskDelay(1); }
         /* Wall-clock time for this block, including any preemption by the
          * higher-priority USB task. It is not a pure FFT/CPU cost; the FFT is
          * amortised (a few frames per second) and the per-block decimation
@@ -120,12 +124,15 @@ void spy_spectrum_live_submit(const int16_t *iq,size_t samples,uint32_t center,u
     uint32_t seq=atomic_fetch_add(&s->next_sequence,1);
     block_t *b;
     if(!iq || !samples || samples>SPY_SPECTRUM_CHUNK_MAX || xQueueReceive(s->available,&b,0)!=pdTRUE) {
-        atomic_fetch_add(&s->dropped,1);atomic_fetch_add(&s->config,8);return;
+        /* No free block: this display frame is simply missing. Bumping the
+         * generation here used to reset the FFT state on every drop, which
+         * starved the lane entirely under load. */
+        atomic_fetch_add(&s->dropped,1);return;
     }
     b->center=center;b->rate=rate;b->sequence=seq;b->epoch=atomic_load(&s->config);b->count=samples;
     memcpy(b->iq,iq,samples*2*sizeof(*iq));
     if(xQueueSend(s->ready,&b,0)!=pdTRUE) {
-        atomic_fetch_add(&s->dropped,1);atomic_fetch_add(&s->config,8);
+        atomic_fetch_add(&s->dropped,1);
         BaseType_t returned=xQueueSend(s->available,&b,0);
         configASSERT(returned==pdTRUE);(void)returned;return;
     }
