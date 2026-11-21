@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-11-21
+
+### Fixed
+- Space out retries of a refusing receiver (50 ms cooldown) so a failed tune
+  cannot hammer the USB control pipe until it stops answering.
+
+## [0.6.6] - 2026-11-21
+
+### Fixed
+- Retry a stalled control request after 2 ms instead of 20 ms. The receiver
+  stalls the first attempts of a tune command, and the longer backoff turned
+  every retune into a ~125 ms gap in the stream.
+
+## [0.6.5] - 2026-11-21
+
+### Fixed
+- Read the application size from the image headers instead of verifying the
+  whole image during startup.
+- Let the spectrum worker yield when its queue is backed up, so it cannot starve
+  the idle task on its core during a long run.
+- Raise the task watchdog timeout to 20 s. The startup path still spends several
+  seconds initialising the history partition, which exceeded the former 5 s and
+  could end in a watchdog reset before a new OTA image was confirmed.
+- Confirm a new OTA image 3 s after the receiver is ready instead of 10 s, to
+  shorten the window in which a reset rolls the image back.
+
+## [0.6.4] - 2026-11-21
+
+### Fixed
+- Retry receiver enumeration with a USB port power cycle instead of rebooting
+  after a single transient control error at startup.
+
+### Added
+- Startup timing in the serial log, to identify steps that starve the idle task.
+
 ## [0.6.3] - 2026-11-21
 
 ### Fixed

@@ -101,6 +101,25 @@ static void sample_task(void *arg)
         }
     }
 }
+/* Size of the running image from its headers. esp_image_get_metadata()
+ * verifies the whole image, which kept the boot task on CPU0 for several
+ * seconds and starved the idle task. */
+static uint32_t image_size(const esp_partition_t *p)
+{
+    esp_image_header_t header;
+    if(esp_partition_read(p,0,&header,sizeof(header))!=ESP_OK || header.magic!=ESP_IMAGE_HEADER_MAGIC ||
+       header.segment_count>ESP_IMAGE_MAX_SEGMENTS)return 0;
+    uint32_t length=sizeof(header);
+    for(unsigned i=0;i<header.segment_count;i++) {
+        esp_image_segment_header_t segment;
+        if(esp_partition_read(p,length,&segment,sizeof(segment))!=ESP_OK)return 0;
+        length+=sizeof(segment)+((segment.data_len+3u)&~3u);
+        if(length>p->size)return 0;
+    }
+    length+=1; /* checksum byte */
+    if(header.hash_appended)length+=32;
+    return length;
+}
 esp_err_t metrics_start(void)
 {
     storage_lock=xSemaphoreCreateMutex();if(!storage_lock)return ESP_ERR_NO_MEM;
@@ -108,7 +127,7 @@ esp_err_t metrics_start(void)
     esp_partition_iterator_t it=esp_partition_find(ESP_PARTITION_TYPE_ANY,ESP_PARTITION_SUBTYPE_ANY,NULL);
     while(it) { const esp_partition_t *p=esp_partition_get(it);state.flash_reserved+=p->size;it=esp_partition_next(it); }
     const esp_partition_t *p=esp_ota_get_running_partition();
-    if(p) { esp_partition_pos_t pos={.offset=p->address,.size=p->size};esp_image_metadata_t image;if(esp_image_get_metadata(&pos,&image)==ESP_OK)state.app_size=image.image_len; }
+    if(p) state.app_size=image_size(p);
     e=history_store_open(restore);state.history_ready=e==ESP_OK;
     if(e!=ESP_OK)ESP_LOGW("metrics","Persistent history unavailable: %s",esp_err_to_name(e));
     else if(fast_count)state.history_saved=fast[(fast_pos+FAST_CAP-1)%FAST_CAP].uptime;

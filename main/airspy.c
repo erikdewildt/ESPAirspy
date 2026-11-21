@@ -166,9 +166,9 @@ static esp_err_t control_transfer_dev(usb_device_handle_t dev,uint8_t type,uint8
 {
     if(actual)*actual=0;
     esp_err_t err=ESP_FAIL;
-    /* A control request can be answered with a STALL while the receiver is
-     * busy streaming. Clear the endpoint and retry instead of treating that as
-     * a fatal error. */
+    /* The receiver answers a control request with a STALL while it is busy
+     * streaming; that is expected and not fatal. Retry a few times with a
+     * backoff, because the device needs a moment before it accepts again. */
     for(unsigned attempt=0;attempt<3;attempt++) {
         usb_transfer_t *t=NULL;
         err=usb_host_transfer_alloc(USB_SETUP_PACKET_SIZE+len,0,&t);
@@ -498,14 +498,18 @@ void airspy_usb_power_cycle(void)
     usb_host_lib_set_root_port_power(true);
 }
 static unsigned control_failures;
+static unsigned init_failures;
 /* A failed command is retried by the next loop pass; only a receiver that
  * keeps refusing is power cycled, because a reboot would drop the session. */
 static void note_control(esp_err_t e,const char *what)
 {
     if(e==ESP_OK) { control_failures=0; return; }
     control_failures++;
-    if(control_failures<=3 || control_failures%200==0)
+    if(control_failures<=3 || control_failures%20==0)
         ESP_LOGW(TAG,"%s command failed: %s (%u)",what,esp_err_to_name(e),control_failures);
+    /* Do not hammer a receiver that is refusing commands: give it time
+     * before the next attempt, or the USB control pipe stops answering. */
+    vTaskDelay(pdMS_TO_TICKS(50));
     if(control_failures==600) {
         ESP_LOGW(TAG,"Receiver stopped accepting commands; power cycling the USB port");
         control_failures=0;
@@ -528,7 +532,15 @@ static void usb_client_task(void *arg)
                  * bootloader mode can still be recovered or updated. */
                 e=open_samba(addr);
                 if(e!=ESP_OK && e!=ESP_ERR_NOT_SUPPORTED) { ESP_LOGE(TAG,"SAM-BA init: %s",esp_err_to_name(e)); bootinfo_set_reason("SAM-BA init failed"); esp_restart(); }
-            } else if(e!=ESP_OK) { ESP_LOGE(TAG,"Airspy init: %s",esp_err_to_name(e)); bootinfo_set_reason("receiver init failed"); esp_restart(); }
+            } else if(e!=ESP_OK) {
+                /* A control error while enumerating is often transient; retry
+                 * with a port power cycle before falling back to a reboot. */
+                init_failures++;
+                ESP_LOGW(TAG,"Airspy init failed: %s (%u)",esp_err_to_name(e),init_failures);
+                if(init_failures>=3) { bootinfo_set_reason("receiver init failed"); esp_restart(); }
+                vTaskDelay(pdMS_TO_TICKS(300));
+                airspy_usb_power_cycle();
+            } else init_failures=0;
         }
         if(device && atomic_load(&connected)) { uint32_t hz=atomic_load(&request_hz); if(hz!=atomic_load(&tuned_hz)) note_control(tune(hz),"tune"); }
         if(device && atomic_load(&connected)) { uint32_t gain=atomic_load(&requested_gain); if(gain!=atomic_load(&applied_gain)) note_control(set_gain(gain),"gain"); }

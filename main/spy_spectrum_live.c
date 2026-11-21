@@ -53,6 +53,12 @@ static void worker(void *arg)
             s->result->stage=b->epoch&7u;s->result->sequence=frame_sequence++;s->result->epoch=b->epoch;
             xQueueOverwrite(s->results,s->result);atomic_fetch_add(&s->frames,1);
         }
+        /* When the queue is backed up the worker would otherwise run without a
+         * break on this core. Starving the idle task there trips the task
+         * watchdog and, after a few seconds, resets the chip; one tick per
+         * backlogged block keeps the display rate high enough and the idle
+         * task alive. */
+        if(uxQueueMessagesWaiting(s->ready)>0)vTaskDelay(1);
         /* Wall-clock time for this block, including any preemption by the
          * higher-priority USB task. It is not a pure FFT/CPU cost; the FFT is
          * amortised (a few frames per second) and the per-block decimation
