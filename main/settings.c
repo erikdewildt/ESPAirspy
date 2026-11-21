@@ -1,4 +1,5 @@
 #include "settings.h"
+#include <stdio.h>
 #include <string.h>
 #include "nvs.h"
 #include "esp_log.h"
@@ -6,6 +7,26 @@
 
 static const char *TAG = "settings";
 static const char *NS = "appcfg";
+static const char *default_ntp[SETTINGS_NTP_COUNT] = {SETTINGS_NTP_DEFAULT_1, SETTINGS_NTP_DEFAULT_2};
+
+/* Accept a DNS name or an IPv4/IPv6 literal. An empty value is invalid. */
+bool settings_ntp_valid(const char *host)
+{
+    size_t length = 0;
+    for (const char *p = host; *p; p++, length++) {
+        char c = *p;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '.' || c == '-' || c == '_' || c == ':'))
+            return false;
+        if (length + 1 >= SETTINGS_NTP_HOST_LEN) return false;
+    }
+    return length > 0;
+}
+
+static void set_ntp(char *out, const char *value)
+{
+    snprintf(out, SETTINGS_NTP_HOST_LEN, "%s", value);
+}
 
 static uint8_t default_dc(void)
 {
@@ -34,6 +55,7 @@ void settings_defaults(settings_t *s)
     s->gain = 0;            /* AGC */
     s->lna = 0;            /* off */
     s->agc_threshold = 0;  /* low */
+    for (int i = 0; i < SETTINGS_NTP_COUNT; i++) set_ntp(s->ntp[i], default_ntp[i]);
 }
 
 esp_err_t settings_load(settings_t *s)
@@ -54,6 +76,13 @@ esp_err_t settings_load(settings_t *s)
     if (nvs_get_u8(h, "gain", &u8) == ESP_OK) s->gain = u8;
     if (nvs_get_u8(h, "lna", &u8) == ESP_OK) s->lna = u8;
     if (nvs_get_u8(h, "thr", &u8) == ESP_OK) s->agc_threshold = u8;
+    for (int i = 0; i < SETTINGS_NTP_COUNT; i++) {
+        char key[16];
+        snprintf(key, sizeof(key), "ntp%d", i + 1);
+        size_t length = sizeof(s->ntp[i]);
+        if (nvs_get_str(h, key, s->ntp[i], &length) != ESP_OK || !settings_ntp_valid(s->ntp[i]))
+            set_ntp(s->ntp[i], default_ntp[i]);
+    }
     nvs_close(h);
     if (s->net_mode != SETTINGS_NET_DHCP && s->net_mode != SETTINGS_NET_STATIC)
         s->net_mode = SETTINGS_NET_DHCP;
@@ -79,6 +108,11 @@ esp_err_t settings_save(const settings_t *s)
     if (e == ESP_OK) e = nvs_set_u8(h, "gain", s->gain);
     if (e == ESP_OK) e = nvs_set_u8(h, "lna", s->lna);
     if (e == ESP_OK) e = nvs_set_u8(h, "thr", s->agc_threshold);
+    for (int i = 0; i < SETTINGS_NTP_COUNT && e == ESP_OK; i++) {
+        char key[16];
+        snprintf(key, sizeof(key), "ntp%d", i + 1);
+        e = nvs_set_str(h, key, s->ntp[i]);
+    }
     if (e == ESP_OK) e = nvs_commit(h);
     nvs_close(h);
     return e;

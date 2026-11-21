@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-21
+
+### Added
+- NTP clock client with two configurable servers in the network settings
+  (default `ntppool1.time.nl` and `ntppool2.time.nl`), applied without a restart.
+- Clock state on the System page; diagnostic timestamps use local time once the
+  clock is synchronised.
+- Last reset cause in the status API and on the System page.
+
 ## [0.5.1] - 2026-11-21
 
 ### Fixed

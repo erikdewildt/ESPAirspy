@@ -27,6 +27,7 @@
 #include "freertos/task.h"
 #include "web.h"
 #include "settings.h"
+#include "ntp.h"
 #include "esp_netif.h"
 #if CONFIG_AIRSPY_SPECTRUM_CAPTURE_TEST || CONFIG_AIRSPY_FFT_SERVER
 #include "spy_spectrum_live.h"
@@ -111,9 +112,25 @@ static esp_err_t diagnostics_post(httpd_req_t *req)
     diagnostics_debug_set(body[0]=='1');diagnostics_event(false,"Debug logging %s",body[0]=='1'?"enabled":"disabled");
     return diagnostics_get(req);
 }
-static esp_err_t status_get(httpd_req_t *req)
+/* Last reset cause, for diagnostics and support. */
+static const char *reset_reason_name(void)
 {
-    char json[2048]; metrics_snapshot_t m; metrics_snapshot(&m);
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power-on";
+    case ESP_RST_EXT: return "external";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "interrupt-watchdog";
+    case ESP_RST_TASK_WDT: return "task-watchdog";
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep-sleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "sdio";
+    default: return "unknown";
+    }
+}
+static esp_err_t status_get(httpd_req_t *req)
+{    char json[2048]; metrics_snapshot_t m; metrics_snapshot(&m);
     nvs_stats_t nvs={0}; nvs_get_stats(NULL,&nvs);
     uint64_t input_samples,input_near_rail,mixer_clipped;airspy_input_level_counts(&input_samples,&input_near_rail,&mixer_clipped);
     const esp_partition_t *p=esp_ota_get_running_partition();
@@ -146,7 +163,8 @@ static esp_err_t status_get(httpd_req_t *req)
         ",\"psram_state\":\"%s\",\"psram_chip_bytes\":%zu,\"psram_heap_total\":%zu,\"psram_heap_free\":%zu,"
         "\"internal_heap_total\":%zu,\"internal_heap_free\":%zu,"
         "\"iq_ring_lost_samples\":%" PRIu64 ",\"iq_ring_capacity_bytes\":%zu,\"iq_ring_peak_estimate_bytes\":%zu,"
-        "\"iq_samples_sent\":%" PRIu64 ",\"iq_empty_reads\":%" PRIu32 ",\"iq_send_failures\":%" PRIu32 ",\"iq_max_send_us\":%" PRIu32 "}",
+        "\"iq_samples_sent\":%" PRIu64 ",\"iq_empty_reads\":%" PRIu32 ",\"iq_send_failures\":%" PRIu32 ",\"iq_max_send_us\":%" PRIu32 ","
+        "\"clock_synced\":%s,\"clock_epoch\":%" PRIu32 ",\"reset_reason\":\"%s\"}",
         spy_server_listening()?"true":"false", airspy_iq_streaming()?"true":"false",
         ethernet_mbps, ethernet_duplex, psram_state, chip_bytes,
         heap_caps_get_total_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
@@ -154,7 +172,8 @@ static esp_err_t status_get(httpd_req_t *req)
         heap_caps_get_total_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         ring_lost_samples,ring_capacity,ring_peak_estimate,
-        iq.samples_sent,iq.empty_reads,iq.send_failures,iq.max_send_us);
+        iq.samples_sent,iq.empty_reads,iq.send_failures,iq.max_send_us,
+        ntp_synced()?"true":"false",ntp_epoch(),reset_reason_name());
     if (added < 0 || (size_t)added >= sizeof(json) - pos) return ESP_ERR_INVALID_SIZE;
     httpd_resp_set_type(req,"application/json"); httpd_resp_set_hdr(req,"Cache-Control","no-store"); return httpd_resp_sendstr(req,json);
 }
@@ -404,13 +423,15 @@ static esp_err_t settings_get(httpd_req_t *req)
 #else
     int iq_avail = 0;
 #endif
-    char json[300];
+    char json[512];
     snprintf(json, sizeof(json),
         "{\"net_mode\":%u,\"ip\":\"%s\",\"netmask\":\"%s\",\"gateway\":\"%s\",\"dns\":\"%s\","
+        "\"ntp1\":\"%s\",\"ntp2\":\"%s\","
         "\"dc_block\":%u,\"iq_balance\":%u,\"dc_available\":%d,\"iq_available\":%d,"
-        "\"gain\":%u,\"lna\":%u,\"agc_threshold\":%u}",
-        s.net_mode, ip, mask, gw, dns, s.dc_block ? 1 : 0, s.iq_balance ? 1 : 0, dc_avail, iq_avail,
-        s.gain, s.lna, s.agc_threshold);
+        "\"gain\":%u,\"lna\":%u,\"agc_threshold\":%u,\"clock_synced\":%s}",
+        s.net_mode, ip, mask, gw, dns, s.ntp[0], s.ntp[1],
+        s.dc_block ? 1 : 0, s.iq_balance ? 1 : 0, dc_avail, iq_avail,
+        s.gain, s.lna, s.agc_threshold, ntp_synced() ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_sendstr(req, json);
@@ -462,6 +483,16 @@ static esp_err_t settings_post(httpd_req_t *req)
         else if (esp_netif_str_to_ip4(val, &a) == ESP_OK) s.dns = a.addr;
         else return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid DNS");
     }
+    if (form_value(body, "ntp1", val, sizeof(val))) {
+        if (!val[0]) snprintf(s.ntp[0], sizeof(s.ntp[0]), "%s", SETTINGS_NTP_DEFAULT_1);
+        else if (!settings_ntp_valid(val)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid NTP server 1");
+        else snprintf(s.ntp[0], sizeof(s.ntp[0]), "%s", val);
+    }
+    if (form_value(body, "ntp2", val, sizeof(val))) {
+        if (!val[0]) snprintf(s.ntp[1], sizeof(s.ntp[1]), "%s", SETTINGS_NTP_DEFAULT_2);
+        else if (!settings_ntp_valid(val)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid NTP server 2");
+        else snprintf(s.ntp[1], sizeof(s.ntp[1]), "%s", val);
+    }
     if (form_value(body, "dc_block", val, sizeof(val))) s.dc_block = strtoul(val, NULL, 10) ? 1 : 0;
     if (form_value(body, "iq_balance", val, sizeof(val))) s.iq_balance = strtoul(val, NULL, 10) ? 1 : 0;
     if (form_value(body, "gain", val, sizeof(val))) {
@@ -477,6 +508,11 @@ static esp_err_t settings_post(httpd_req_t *req)
 
     esp_err_t e = settings_save(&s);
     if (e != ESP_OK) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save settings");
+
+    if (strcmp(before.ntp[0], s.ntp[0]) || strcmp(before.ntp[1], s.ntp[1])) {
+        esp_err_t ne = ntp_apply(&s);
+        if (ne != ESP_OK) ESP_LOGW(TAG, "NTP apply: %s", esp_err_to_name(ne));
+    }
 
     airspy_set_dsp_options(s.dc_block != 0, s.iq_balance != 0);
     airspy_request_gain(s.gain);

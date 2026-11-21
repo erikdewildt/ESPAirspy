@@ -15,7 +15,7 @@ the data source.
 | Receiver | Read-only USB completions, sample rates, RF and I/Q center, oscillator calibration, applied gain and clipping |
 | System | Board profile, firmware and SDK versions, OTA slot, Ethernet link, memory and a sanitized diagnostic summary |
 | Firmware | ESP OTA, Airspy file verification and receiver firmware update, receiver calibration backup, recovery and restart |
-| Settings | DHCP or static IPv4, compiled DSP options, receiver controls and settings reset |
+| Settings | DHCP or static IPv4, NTP servers, compiled DSP options, receiver controls and settings reset |
 | Changelog | Current firmware version and release notes |
 
 The dashboard uses the browser's color preference on first load and stores a
@@ -83,3 +83,17 @@ Selected diagnostic events are also sent to the configured serial console by a
 low-priority task. The queue is bounded; serial messages can be dropped if the
 console is too slow. These are selected application events, not a mirror of
 every serial log line.
+
+## Clock
+
+The device sets its clock over NTP. Two servers can be entered under
+Settings → Network; empty fields fall back to `ntppool1.time.nl` and
+`ntppool2.time.nl`, and a server change applies without a restart. The client
+starts when Ethernet has an address, so a static configuration needs a working
+DNS server unless the servers are given as IP addresses.
+
+The time zone is fixed to Central European Time, including daylight saving.
+Diagnostic event timestamps switch from uptime (`[123.456]`) to local time
+(`[2026-11-21 10:22:31.456]`) once the clock is set; the System page shows the
+current clock state. The browser still offers its own clock through
+`POST /api/time` while the device has none.

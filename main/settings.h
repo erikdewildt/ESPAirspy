@@ -10,12 +10,18 @@
 #define SETTINGS_NET_DHCP   0
 #define SETTINGS_NET_STATIC 1
 
+#define SETTINGS_NTP_COUNT    2
+#define SETTINGS_NTP_HOST_LEN 64
+#define SETTINGS_NTP_DEFAULT_1 "ntppool1.time.nl"
+#define SETTINGS_NTP_DEFAULT_2 "ntppool2.time.nl"
+
 typedef struct {
     uint8_t  net_mode;   /* SETTINGS_NET_DHCP / SETTINGS_NET_STATIC */
     uint32_t ip;         /* static IPv4 */
     uint32_t netmask;
     uint32_t gateway;
     uint32_t dns;        /* 0 = none */
+    char     ntp[SETTINGS_NTP_COUNT][SETTINGS_NTP_HOST_LEN]; /* NTP server names */
     uint8_t  dc_block;   /* runtime DSP toggle */
     uint8_t  iq_balance; /* runtime DSP toggle */
     uint8_t  gain;       /* receiver gain index 0..9 (0 = AGC) */
@@ -31,3 +37,5 @@ esp_err_t settings_load(settings_t *s);
 /* Persist all fields to NVS and return the first write or commit error.
  * NVS may retain earlier writes if a later field fails. */
 esp_err_t settings_save(const settings_t *s);
+/* True for a non-empty NTP server name or IP literal within the field length. */
+bool settings_ntp_valid(const char *host);

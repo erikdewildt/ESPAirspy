@@ -4,7 +4,6 @@
 #include "esp_log.h"
 #include "esp_event.h"
 #include "esp_netif.h"
-#include "esp_netif_sntp.h"
 #include "esp_eth.h"
 #include "nvs_flash.h"
 #include "ethernet_init.h"
@@ -14,6 +13,7 @@
 #include "freertos/semphr.h"
 #include "web.h"
 #include "diagnostics.h"
+#include "ntp.h"
 #include "airspy.h"
 #include "settings.h"
 #include "metrics.h"
@@ -39,7 +39,7 @@ static void save_history_before_restart(void)
 static void got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     ip_event_got_ip_t *event = data;
-    esp_err_t e=esp_netif_sntp_start();
+    esp_err_t e=ntp_start();
     if(e!=ESP_OK)ESP_LOGW(TAG,"Clock sync start: %s",esp_err_to_name(e));
     ESP_LOGI(TAG, "Ethernet IP: " IPSTR, IP2STR(&event->ip_info.ip));
 }
@@ -74,9 +74,8 @@ void app_main(void)
     } else {
         ESP_LOGI(TAG, "Network: DHCP");
     }
-    esp_sntp_config_t clock=ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    clock.start=false;
-    ESP_ERROR_CHECK(esp_netif_sntp_init(&clock));
+    esp_err_t ntp_error=ntp_init(&appcfg);
+    if(ntp_error!=ESP_OK)ESP_LOGW(TAG,"Clock client unavailable: %s",esp_err_to_name(ntp_error));
     ESP_ERROR_CHECK(esp_eth_start(handles[0]));
     ESP_ERROR_CHECK(metrics_start());
     ESP_ERROR_CHECK(esp_register_shutdown_handler(save_history_before_restart));
