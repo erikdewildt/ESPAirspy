@@ -353,11 +353,22 @@ static esp_err_t open_receiver(uint8_t addr)
         snprintf(serial_number,sizeof(serial_number),"%08" PRIX32 "%08" PRIX32,identity[1],identity[2]);
     uint8_t config[256];int32_t ppb=0;
     atomic_store(&configuration_available,false);
-    if(control(0xc0,5,0,0,config,sizeof(config))==ESP_OK && airspy_parse_calibration(config,sizeof(config),&ppb)) {
+    bool config_read=control(0xc0,5,0,0,config,sizeof(config))==ESP_OK;
+    if(config_read && airspy_parse_calibration(config,sizeof(config),&ppb)) {
         memcpy(factory_configuration,config,sizeof(config));atomic_store(&configuration_available,true);
         atomic_store(&calibration_ppb,ppb);atomic_store(&calibration_valid,true);
         ESP_LOGI(TAG,"Factory oscillator calibration: %" PRId32 " ppb",ppb);
     } else ESP_LOGW(TAG,"Factory calibration unavailable; using 0 ppb");
+    /* Restore the factory VCTCXO trim and front-end options like libairspyhf
+     * does on open. Receiver firmware without these requests stalls them; that
+     * is not fatal, the receiver keeps its own defaults. */
+    uint16_t vctcxo=0;uint32_t frontend=0;
+    if(config_read && airspy_parse_frontend_config(config,sizeof(config),&vctcxo,&frontend)) {
+        esp_err_t ve=control(0x40,17,vctcxo,0,NULL,0);
+        esp_err_t fe=control(0x40,18,(uint16_t)frontend,(uint16_t)(frontend>>16),NULL,0);
+        ESP_LOGI(TAG,"Factory VCTCXO trim %u (%s), front-end options 0x%08" PRIX32 " (%s)",
+            vctcxo,ve==ESP_OK?"applied":"not supported",frontend,fe==ESP_OK?"applied":"not supported");
+    }
     uint32_t count=0,rates[32]={0};
     e=control(0xc0,3,0,0,&count,sizeof(count));
     if(e!=ESP_OK || count==0 || count>32) { ESP_LOGE(TAG,"Invalid sample-rate list count=%" PRIu32,count); return ESP_FAIL; }

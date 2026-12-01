@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-01
+
+### Fixed
+- Restore the receiver's factory VCTCXO trim and front-end options from its
+  configuration record when the Airspy HF+ is opened, as libairspyhf does.
+  Receiver firmware that does not support these requests keeps its defaults.
+
+### Documentation
+- Added `docs/reception-improvements.md`, a ranked list of firmware changes that
+  may improve reception, with host and hardware checks for each.
+
 ## [0.9.0] - 2026-12-01
 
 ### Changed

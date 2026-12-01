@@ -10,6 +10,12 @@ bool airspy_parse_calibration(const uint8_t *data,size_t size,int32_t *ppb)
     if(value < -1000000 || value > 1000000)return false;
     *ppb=(int32_t)value;return true;
 }
+bool airspy_parse_frontend_config(const uint8_t *data,size_t size,uint16_t *vctcxo,uint32_t *options)
+{
+    if(size<16 || le32(data)!=0xa5ca71b0u)return false;
+    /* The vendor request carries the trim in 16-bit wValue, as upstream. */
+    *vctcxo=(uint16_t)le32(data+8);*options=le32(data+12);return true;
+}
 double airspy_adjusted_frequency(uint32_t requested_hz,int32_t ppb)
 {
     return requested_hz*(1.0+(double)ppb*1e-9);
