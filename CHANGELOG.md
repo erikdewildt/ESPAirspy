@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-01
+
+### Changed
+- Restyled the web dashboard to match the Zed-style One Dark / One Light design
+  shared with WSPRscope: title bar, tab bar with accent marker, collapsible
+  receiver status panel (Ctrl+B) and a status bar with UTC clock.
+- Receiver gain is shown and selected by index: 0 is AGC, 1–9 switch AGC off
+  with 48–0 dB attenuation. Settings explains each index and when the AGC
+  threshold applies.
+
 ## [0.8.2] - 2026-11-21
 
 ### Fixed

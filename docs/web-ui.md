@@ -15,8 +15,16 @@ the data source.
 | Receiver | Read-only USB completions, sample rates, RF and I/Q center, oscillator calibration, applied gain and clipping |
 | System | Board profile, firmware and SDK versions, OTA slot, Ethernet link, memory and a sanitized diagnostic summary |
 | Firmware | ESP OTA, Airspy file verification and receiver firmware update, receiver calibration backup, recovery and restart |
-| Settings | DHCP or static IPv4, NTP servers, compiled DSP options, receiver controls and settings reset |
+| Settings | DHCP or static IPv4, NTP servers, compiled DSP options, receiver gain index (0 = AGC, 1–9 = AGC off with 48–0 dB attenuation, explained per step), AGC threshold, LNA and settings reset |
 | Changelog | Current firmware version and release notes |
+
+The layout and colors follow the Zed-style One Dark / One Light tokens shared
+with WSPRscope: a title bar, a tab bar for the views, a collapsible receiver
+status panel on the left (Ctrl+B or the status-bar button; the choice is stored
+locally, and on narrow screens it opens as an overlay) and a status bar with
+UTC time, SpyServer state, uptime and firmware version. Fonts prefer IBM Plex
+Sans and Mono when installed and otherwise fall back to system fonts; nothing
+is downloaded.
 
 The dashboard uses the browser's color preference on first load and stores a
 manual choice locally. Charts use the same palette. Color signals accompany

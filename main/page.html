@@ -6,140 +6,205 @@
 <meta name="color-scheme" content="dark light">
 <title>ESPAirspy · HF+ Network Receiver</title>
 <style>
+/* Design tokens follow the Zed-style One Dark / One Light system shared with WSPRscope. */
 :root {
   color-scheme: dark;
-  --bg:#111721; --surface:#182230; --subtle:#131c28; --hero:#1a2a3d;
-  --line:#2b3a4d; --edge:#53667e;
-  --ink:#edf3fa; --muted:#a6b6ca;
-  --accent:#81c7fb; --accent-surface:#20364a;
-  --green:#79d7ad; --amber:#f4c175; --red:#ff9a9e;
-  --plot-cpu:#7bd2ff; --plot-ram:#7ee0b6; --plot-psram:#c7a9ff; --plot-flash:#f4c175;
-  --radius:12px;
+  --bg-app:#282c34; --bg-panel:#21252b; --bg-elevated:#2c313a; --bg-input:#21252b;
+  --border:#181a1f; --border-control:#3e4451; --line:#2f343e;
+  --text:#abb2bf; --text-strong:#d7dae0; --muted:#9da5b4; --text-disabled:#5c6370;
+  --accent:#61afef; --accent-soft:rgba(97,175,239,.12);
+  --ok:#98c379; --warn:#e5c07b; --error:#e06c75;
+  --plot-cpu:#61afef; --plot-ram:#98c379; --plot-psram:#c678dd; --plot-flash:#e5c07b;
+  --font-ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg:#eef2f7; --surface:#fff; --subtle:#f3f6fa; --hero:#e5effa;
-  --line:#d6e0ed; --edge:#788ba1;
-  --ink:#17263a; --muted:#506178;
-  --accent:#075589; --accent-surface:#e4f1fc;
-  --green:#12633f; --amber:#794800; --red:#a62238;
-  --plot-cpu:#07598f; --plot-ram:#08724d; --plot-psram:#6942a3; --plot-flash:#825005;
+  --bg-app:#fafafa; --bg-panel:#f0f0f1; --bg-elevated:#e5e5e6; --bg-input:#ffffff;
+  --border:#dcdcdd; --border-control:#c9c9ca; --line:#e3e3e5;
+  --text:#383a42; --text-strong:#202227; --muted:#5f6672; --text-disabled:#a0a1a7;
+  --accent:#2e6bd9; --accent-soft:rgba(46,107,217,.10);
+  --ok:#387a32; --warn:#8a5d00; --error:#c4313b;
+  --plot-cpu:#2e6bd9; --plot-ram:#387a32; --plot-psram:#a626a4; --plot-flash:#8a5d00;
 }
 * {box-sizing:border-box}
 [hidden] {display:none !important}
-body {margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+html,body {height:100%}
+body {margin:0;background:var(--border);color:var(--text);font:400 13px/1.5 var(--font-ui);-webkit-font-smoothing:antialiased}
 button, select, input {font:inherit}
-button, input[type=file]::file-selector-button {
-  border:1px solid var(--edge);background:var(--subtle);color:var(--ink);
-  border-radius:8px;min-height:44px;padding:9px 13px;cursor:pointer
-}
-button:hover:not(:disabled) {border-color:var(--accent);color:var(--accent)}
-button:disabled {opacity:.62;cursor:not-allowed}
-button.primary {background:var(--accent-surface);border-color:var(--accent);color:var(--accent);font-weight:650}
-button.danger {color:var(--red)}
-:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
 a {color:var(--accent);text-underline-offset:3px}
-.app {max-width:1360px;margin:auto;padding:0 32px 48px}
-header {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:19px 0;border-bottom:1px solid var(--line)}
-.brand {display:flex;align-items:center;gap:12px}
-.brand-mark {width:35px;height:35px;flex:none;display:grid;place-content:center;border-radius:9px;background:var(--accent-surface);color:var(--accent);font:700 20px/1 ui-monospace,monospace}
-.brand b {display:block;font-size:19px;letter-spacing:-.035em;line-height:1.15}
-.brand small {color:var(--muted);font-size:12px}
-.hdrstat {display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
-.node,.muted {color:var(--muted)}
-.node {font-size:13px}
-.pill {display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border:1px solid var(--line);border-radius:100px;background:var(--subtle);color:var(--muted);font-size:13px;white-space:nowrap}
-.pill::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-.pill.ok,.ok {color:var(--green)}
-.pill.bad {color:var(--red)}
-.warn {color:var(--amber)}
-.theme {min-height:44px;font-size:13px}
-.tabs {display:flex;flex-wrap:wrap;gap:4px;padding:13px 0;border-bottom:1px solid var(--line);margin-bottom:27px}
-.tabs button {background:transparent;border-color:transparent;color:var(--muted);font-size:14px}
-.tabs button.active {background:var(--accent-surface);color:var(--accent);font-weight:650}
-.page-heading {font-size:clamp(25px,4vw,34px);letter-spacing:-.035em;margin:0 0 17px;line-height:1.2}
-#freshness {padding:10px 13px;margin:0 0 14px;border:1px solid var(--edge);border-radius:8px;color:var(--amber);background:var(--subtle)}
-.panel {border:1px solid var(--line);background:var(--surface);border-radius:var(--radius);margin:0 0 16px;min-width:0}
-.panel-h {display:flex;align-items:center;justify-content:space-between;gap:8px 17px;flex-wrap:wrap;padding:13px 17px;border-bottom:1px solid var(--line)}
-.panel-h h2 {font-size:15px;font-weight:680;margin:0;line-height:1.35}
-.panel-h .muted {font-size:12px}
-.panel-b {padding:16px 17px}
-.hero {background:var(--hero)}
-.hero .panel-h {border:0;padding-bottom:0;color:var(--muted)}
-.hero-b {display:grid;grid-template-columns:minmax(235px,1fr) minmax(0,1fr);align-items:center;gap:20px;padding:13px 20px 22px}
-.freq {font:650 clamp(34px,5vw,62px)/1.12 system-ui,sans-serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums;white-space:nowrap}
-.freq small {font-size:15px;font-weight:550;letter-spacing:0;color:var(--muted)}
-.meta {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;color:var(--muted);font-size:13px}
-.meta span {padding-inline-start:11px;border-inline-start:1px solid var(--edge)}
-.meta b {display:block;margin-top:4px;color:var(--ink);font-size:14px}
-.cells {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:16px}
-.cell {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 15px;min-width:0}
-.k,.s {color:var(--muted);font-size:12px}
-.v {margin:3px 0;font-size:clamp(19px,3vw,25px);font-weight:680;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.kv-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));column-gap:24px}
-.kv {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
-.kv span {color:var(--muted)}
-.kv b {max-width:20ch;text-align:right;font-weight:630;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.field-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px 18px}
-.field {display:grid;gap:6px;color:var(--muted);font-size:13px}
-.field input,.field select {width:100%;min-height:44px;background:var(--subtle);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:8px 10px}
-.switch {display:flex;align-items:center;gap:11px;min-height:44px;cursor:pointer}
-.switch input {width:19px;height:19px;accent-color:var(--accent);flex:none}
-.switch small {color:var(--muted)}
-.file-row,.head-row {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:6px 0 10px}
-input[type=file] {max-width:100%;color:var(--ink);font-size:13px}
-input[type=file]::file-selector-button {margin-right:9px}
-.segmented {display:inline-flex;flex-wrap:wrap;gap:4px}
-.segmented button.active {background:var(--accent-surface);color:var(--accent);border-color:var(--accent)}
-.note,pre {background:var(--subtle);border:1px solid var(--line);border-radius:8px;padding:10px 13px;margin:8px 0;font-size:13px}
-.note p {margin:4px 0}
-pre {white-space:pre-wrap;overflow-wrap:anywhere}
-pre:empty {display:none}
-code {color:var(--accent);font-family:ui-monospace,monospace}
-.chart {height:210px;margin-top:8px;background:var(--subtle);border:1px solid var(--line);border-radius:8px;padding:6px}
-canvas {width:100%;height:100%;display:block}
-.legend {display:flex;gap:15px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:10px}
-.legend span {display:inline-flex;align-items:center;gap:6px}
-.legend i {width:9px;height:9px;border-radius:2px}
-.changelog h3 {font-size:16px;color:var(--accent);margin:16px 0 4px}
-.changelog ul {padding-left:20px;margin:3px 0 12px}
-@media(max-width:1050px) {.cells{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:790px) {
-  .app{padding-inline:20px}
-  .hero-b{grid-template-columns:1fr}
-  .freq{font-size:clamp(38px,8vw,59px)}
+a:hover {filter:brightness(1.15)}
+b,strong {font-weight:500;color:var(--text-strong)}
+
+/* Buttons: secondary by default, accent toggle for primary/active. */
+button, input[type=file]::file-selector-button {
+  height:28px;padding:0 12px;border:1px solid var(--border-control);border-radius:6px;
+  background:var(--bg-app);color:var(--text-strong);cursor:pointer;white-space:nowrap
 }
-@media(max-width:530px) {
-  .app{padding:0 12px 24px}
-  header{gap:8px;padding-block:12px;align-items:flex-start}
-  .brand small,.node{display:none}
-  .brand{gap:7px;padding-top:4px}
-  .hdrstat{gap:5px}
-  .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:18px}
-  .tabs button{padding-inline:3px;font-size:13px}
-  .panel-h,.panel-b,.hero-b{padding-inline:12px}
-  .cells{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .cell{padding:10px}
-  .meta{gap:5px}
-  .meta span{padding-inline-start:6px}
-  .meta b{font-size:12px}
-  .plot{height:165px}
+button:hover:not(:disabled) {background:var(--bg-elevated)}
+button:disabled {color:var(--text-disabled);cursor:not-allowed}
+button.primary {border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:500}
+button.primary:hover:not(:disabled) {background:var(--accent-soft);filter:brightness(1.12)}
+button.danger {color:var(--error)}
+button.icon {width:28px;padding:0;display:inline-grid;place-content:center;border-color:transparent;background:transparent;color:var(--muted)}
+button.icon:hover:not(:disabled) {background:var(--bg-elevated);color:var(--text-strong)}
+button.icon svg {width:16px;height:16px}
+
+/* Shell: title bar, tab bar, side panel + centre, status bar. */
+.shell {height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--bg-app);overflow:hidden}
+.titlebar {height:36px;flex:none;display:flex;align-items:center;gap:12px;padding:0 8px 0 12px;background:var(--bg-panel);border-bottom:1px solid var(--border)}
+.brand {display:flex;align-items:center;gap:8px;min-width:0}
+.brand-mark {width:20px;height:20px;flex:none;display:grid;place-content:center;border-radius:4px;background:var(--accent-soft);color:var(--accent);font:600 13px/1 var(--font-mono)}
+.brand b {font-weight:600;color:var(--text-strong)}
+.brand small {color:var(--muted);font-size:12px;white-space:nowrap}
+.spacer {flex:1}
+.node {font:12px var(--font-mono);color:var(--muted)}
+.pill {display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap}
+.pill::before {content:"";width:8px;height:8px;border-radius:50%;background:var(--text-disabled)}
+.pill.ok::before {background:var(--ok)}
+.pill.bad::before {background:var(--error)}
+.pill.ok {color:var(--text)}
+.pill.bad {color:var(--error)}
+.ok {color:var(--ok)}
+.warn {color:var(--warn)}
+.theme {height:26px;font-size:12px}
+
+.tabbar {height:36px;flex:none;display:flex;background:var(--bg-panel);border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
+.tabbar::-webkit-scrollbar {display:none}
+.tabbar button {height:36px;padding:0 16px;border:0;border-right:1px solid var(--border);border-top:2px solid transparent;border-radius:0;background:var(--bg-panel);color:var(--muted)}
+.tabbar button:hover:not(.active) {background:var(--bg-panel);color:var(--text-strong)}
+.tabbar button.active {background:var(--bg-app);color:var(--text-strong);border-top-color:var(--accent);margin-bottom:-1px;height:37px}
+
+.workspace {flex:1;display:flex;min-height:0;position:relative}
+.sidepanel {width:250px;flex:none;display:flex;flex-direction:column;background:var(--bg-panel);border-right:1px solid var(--border);min-height:0}
+.panel-head {height:32px;flex:none;display:flex;align-items:center;gap:6px;padding:0 4px 0 12px;border-bottom:1px solid var(--border)}
+.section-label {font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}
+.side-body {padding:8px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.rx-card {background:var(--bg-app);border:1px solid var(--border-control);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.rx-title {display:flex;align-items:center;gap:8px;min-width:0}
+.rx-title b {font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot {width:8px;height:8px;flex:none;border-radius:50%;background:var(--text-disabled)}
+.dot.ok {background:var(--ok)}
+.dot.bad {background:var(--error)}
+.dot.warn {background:var(--warn)}
+.rx-grid {display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;font-size:12px}
+.rx-grid span {color:var(--muted)}
+.rx-grid b {font:500 12px var(--font-mono);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip {display:inline-block;font:11px/1.6 var(--font-mono);background:var(--bg-elevated);color:var(--text);border-radius:4px;padding:0 6px;white-space:nowrap}
+
+.center {flex:1;min-width:0;overflow:auto;padding:24px 32px 40px}
+.center > section {max-width:1100px}
+.statusbar {height:24px;flex:none;display:flex;align-items:center;gap:12px;padding:0 4px;background:var(--bg-panel);border-top:1px solid var(--border);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.statusbar button.icon {width:22px;height:20px;border-radius:4px}
+.statusbar button.icon[aria-pressed="true"] {background:var(--border-control);color:var(--text-strong)}
+.statusbar .mono {font-family:var(--font-mono)}
+.statusbar .right {margin-left:auto;display:flex;gap:12px;align-items:center;padding-right:8px}
+
+/* Content */
+.page-heading {font-size:20px;font-weight:600;color:var(--text-strong);margin:0 0 16px;line-height:1.3}
+.page-heading:focus {outline:none}
+#freshness {padding:8px 12px;margin:0 0 16px;border:1px solid var(--warn);border-radius:6px;color:var(--warn);background:var(--bg-panel);max-width:1100px}
+.panel {border:1px solid var(--border-control);background:var(--bg-panel);border-radius:8px;margin:0 0 16px;min-width:0}
+.panel-h {display:flex;align-items:center;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;min-height:36px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.panel-h h2 {font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}
+.panel-h .muted {font-size:12px}
+.panel-b {padding:14px 16px}
+.muted {color:var(--muted)}
+.hero-b {display:grid;grid-template-columns:minmax(235px,1fr) minmax(0,1fr);align-items:center;gap:20px;padding:16px}
+.freq {font:500 clamp(30px,4.4vw,48px)/1.1 var(--font-mono);color:var(--text-strong);letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.freq small {font:400 13px var(--font-ui);color:var(--muted);letter-spacing:0}
+.meta {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;color:var(--muted);font-size:12px}
+.meta span {padding-inline-start:12px;border-inline-start:1px solid var(--border-control)}
+.meta b {display:block;margin-top:2px;font:500 12px var(--font-mono)}
+.cells {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.cell {background:var(--bg-panel);border:1px solid var(--border-control);border-radius:8px;padding:12px 14px;min-width:0}
+.k,.s {color:var(--muted);font-size:12px}
+.k {font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.s {font-size:11px}
+.v {margin:4px 0 2px;font:500 20px/1.3 var(--font-mono);color:var(--text-strong);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.v.ok {color:var(--ok)}
+.kv-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));column-gap:32px}
+.kv {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px;padding:5px 0;border-bottom:1px solid var(--line)}
+.kv span {color:var(--muted)}
+.kv b {max-width:34ch;text-align:right;font:500 12px var(--font-mono);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.field-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px 16px;max-width:640px}
+.field {display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+.field input,.field select {width:100%;height:32px;background:var(--bg-input);color:var(--text-strong);border:1px solid var(--border-control);border-radius:6px;padding:0 10px;font-size:13px}
+.field input {font-family:var(--font-mono)}
+.field input:focus,.field select:focus {border-color:var(--accent);outline:none}
+.switch {display:flex;align-items:center;gap:10px;min-height:30px;cursor:pointer;color:var(--text-strong)}
+.switch input {width:15px;height:15px;margin:0;accent-color:var(--accent);flex:none}
+.switch input:disabled + span {color:var(--text-disabled)}
+.switch small {color:var(--muted);font-size:12px}
+.file-row,.head-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 10px}
+input[type=file] {max-width:100%;color:var(--muted);font-size:12px}
+input[type=file]::file-selector-button {margin-right:8px}
+.segmented {display:inline-flex;border:1px solid var(--border-control);border-radius:6px;overflow:hidden}
+.segmented button {border:0;border-radius:0;border-right:1px solid var(--border-control);background:var(--bg-app);color:var(--muted)}
+.segmented button:last-child {border-right:0}
+.segmented button.active {background:var(--border-control);color:var(--text-strong)}
+.note,pre {background:var(--bg-app);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:8px 0}
+.note p {margin:4px 0}
+pre {font:12px/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-strong)}
+pre:empty {display:none}
+code {color:var(--accent);font:12px var(--font-mono)}
+.chart {height:220px;margin-top:8px;background:var(--bg-app);border:1px solid var(--line);border-radius:6px;padding:6px}
+canvas {width:100%;height:100%;display:block}
+.legend {display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:10px}
+.legend span {display:inline-flex;align-items:center;gap:6px}
+.legend i {width:10px;height:2px;border-radius:1px}
+.hint {margin:8px 0 0;font-size:12px;max-width:640px}
+.steps {margin:12px 0 4px;max-width:760px}
+.steps summary {cursor:pointer;color:var(--accent);font-size:12px;width:max-content}
+.steps-table {width:100%;margin-top:8px;border-collapse:collapse;font-size:12px}
+.steps-table caption {caption-side:top;text-align:left;color:var(--muted);padding:0 0 8px}
+.steps-table th {text-align:left;font-weight:500;color:var(--muted);padding:3px 12px;border-bottom:1px solid var(--border-control)}
+.steps-table td {padding:3px 12px;border-bottom:1px solid var(--line)}
+.steps-table td:nth-child(-n+3) {font-family:var(--font-mono);white-space:nowrap;color:var(--text-strong)}
+.steps-table tr.current td {background:var(--accent-soft)}
+.steps-table tr.current td:first-child {box-shadow:inset 2px 0 var(--accent)}
+.changelog h3 {font:600 13px var(--font-mono);color:var(--accent);margin:18px 0 4px}
+.changelog ul {padding-left:18px;margin:2px 0 10px}
+.changelog li {margin:2px 0}
+
+@media(pointer:coarse) {
+  button, input[type=file]::file-selector-button {height:40px}
+  .field input,.field select {height:40px}
+  .switch {min-height:40px}
+}
+@media(max-width:1180px) {.cells{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px) {
+  .sidepanel {position:absolute;inset:0 auto 0 0;z-index:5;width:min(280px,85vw);box-shadow:8px 0 24px rgba(0,0,0,.35)}
+  .center {padding:20px 20px 32px}
+  .hero-b {grid-template-columns:1fr}
+  .brand small {display:none}
+}
+@media(max-width:560px) {
+  .node,.statusbar .hide-sm {display:none}
+  .center {padding:16px 12px 24px}
+  .tabbar button {padding:0 12px}
+  .panel-h,.panel-b,.hero-b {padding-inline:12px}
+  .cells {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .cell {padding:10px}
+  .meta {gap:6px}
+  .meta span {padding-inline-start:6px}
+  .plot {height:170px}
 }
 </style>
 </head>
 <body>
-<div class="app">
+<div class="shell">
 
-<header>
-  <div class="brand"><span class="brand-mark" aria-hidden="true">∿</span><div><b>ESPAirspy</b><small>HF+ network receiver</small></div></div>
-  <div class="hdrstat">
-    <span class="node" id="nodeIp">—</span>
-    <span id="connection" class="pill" role="status">Connecting…</span>
-    <button type="button" id="theme" class="theme">Light theme</button>
-  </div>
+<header class="titlebar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">∿</span><b>ESPAirspy</b><small>HF+ network receiver</small></div>
+  <span class="spacer"></span>
+  <span class="node" id="nodeIp">—</span>
+  <span id="connection" class="pill" role="status">Connecting…</span>
+  <button type="button" id="theme" class="theme">Light theme</button>
 </header>
 
-<nav class="tabs" aria-label="Sections">
+<nav class="tabbar" aria-label="Sections">
   <button type="button" class="active" data-panel="overview" aria-current="page">Overview</button>
   <button type="button" data-panel="statistics">Streaming</button>
   <button type="button" data-panel="receiver">Receiver</button>
@@ -149,14 +214,52 @@ canvas {width:100%;height:100%;display:block}
   <button type="button" data-panel="settings">Settings</button>
   <button type="button" data-panel="changelog">Changelog</button>
 </nav>
-<main id="content">
+
+<div class="workspace">
+<aside class="sidepanel" id="sidePanel" aria-label="Receiver status">
+  <div class="panel-head">
+    <h2 class="section-label">Receiver</h2><span class="spacer"></span>
+    <button type="button" class="icon" id="sideClose" aria-label="Hide receiver panel" title="Hide panel (Ctrl+B)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 4 6 8l4 4"/></svg></button>
+  </div>
+  <div class="side-body">
+    <div class="rx-card">
+      <div class="rx-title"><span class="dot" id="sideAirspyDot"></span><b>Airspy HF+ Discovery</b></div>
+      <div class="rx-grid">
+        <span>State</span><b id="sideAirspy">—</b>
+        <span>Firmware</span><b id="sideFirmware">—</b>
+        <span>Center</span><b id="sideFreq">—</b>
+        <span>Gain</span><b id="sideGain">—</b>
+        <span>Clipping</span><b id="sideClip">—</b>
+      </div>
+    </div>
+    <div class="rx-card">
+      <div class="rx-title"><span class="dot" id="sideSpyDot"></span><b>SpyServer</b><span class="chip">TCP 5555</span></div>
+      <div class="rx-grid">
+        <span>State</span><b id="sideSpy">—</b>
+        <span>I/Q rate</span><b id="sideRate">—</b>
+        <span>Throughput</span><b id="sideNet">—</b>
+        <span>Dropped</span><b id="sideDrops">—</b>
+      </div>
+    </div>
+    <div class="rx-card">
+      <div class="rx-title"><span class="dot" id="sideNodeDot"></span><b>Unit PoE-P4</b></div>
+      <div class="rx-grid">
+        <span>CPU</span><b id="sideCpu">—</b>
+        <span>Ethernet</span><b id="sideEth">—</b>
+        <span>Uptime</span><b id="sideUptime">—</b>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<main id="content" class="center">
 <p id="freshness" hidden></p>
 
 <!-- ================= Overview ================= -->
 <section id="panel-overview" data-view>
   <h1 class="page-heading" tabindex="-1">Overview</h1>
   <section class="panel hero">
-    <div class="panel-h"><h2>Receiver center frequency</h2><span id="firmwareBadge" class="pill">Firmware —</span></div>
+    <div class="panel-h"><h2>Receiver center frequency</h2><span id="firmwareBadge" class="chip">Firmware —</span></div>
     <div class="hero-b">
       <div class="freq"><span id="overviewFrequency">—</span> <small>MHz</small></div>
       <div class="meta">
@@ -175,7 +278,7 @@ canvas {width:100%;height:100%;display:block}
     <article class="cell"><div class="k">Firmware size</div><div class="v" id="app">—</div><div class="s" id="slot">—</div></article>
   </div>
 
-  <section class="panel" style="margin-top:12px">
+  <section class="panel">
     <div class="panel-h"><h2>Receiver &amp; stream summary</h2></div>
     <div class="panel-b"><div class="kv-grid">
       <div class="kv"><span>Airspy firmware</span><b id="ovAirspyFw">—</b></div>
@@ -210,7 +313,7 @@ canvas {width:100%;height:100%;display:block}
   </section>
 
   <section class="panel">
-    <div class="panel-h"><h2>System history</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">every 5 s · averages</span></div>
+    <div class="panel-h"><h2>System history</h2><span class="muted">every 5 s · averages</span></div>
     <div class="panel-b">
       <div class="head-row">
         <div class="segmented" role="group" aria-label="Time range">
@@ -230,7 +333,7 @@ canvas {width:100%;height:100%;display:block}
   </section>
 
   <section class="panel">
-    <div class="panel-h"><h2>SpyServer network traffic</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">sent per interval</span></div>
+    <div class="panel-h"><h2>SpyServer network traffic</h2><span class="muted">sent per interval</span></div>
     <div class="panel-b">
       <div class="chart plot"><canvas id="networkChart" role="img" aria-label="SpyServer throughput history">SpyServer throughput history</canvas></div>
       <p class="muted" id="historyNote" style="margin:10px 0 0;font-size:11px">Loading history…</p>
@@ -238,7 +341,7 @@ canvas {width:100%;height:100%;display:block}
   </section>
 
   <section class="panel" id="spectrumStats" hidden>
-    <div class="panel-h"><h2>SpyServer spectrum · counters</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">since restart</span></div>
+    <div class="panel-h"><h2>SpyServer spectrum · counters</h2><span class="muted">since restart</span></div>
     <div class="panel-b">
       <div class="kv-grid">
         <div class="kv"><span>Frames computed</span><b id="fftFrames">—</b></div>
@@ -339,7 +442,7 @@ canvas {width:100%;height:100%;display:block}
     </div></div>
   </section>
   <section class="panel">
-    <div class="panel-h"><h2>Core dump</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">from the last crash</span></div>
+    <div class="panel-h"><h2>Core dump</h2><span class="muted">from the last crash</span></div>
     <div class="panel-b">
       <p class="muted" id="coredumpNote" style="margin:0 0 12px">No core dump stored.</p>
       <div class="file-row">
@@ -359,12 +462,12 @@ canvas {width:100%;height:100%;display:block}
 
 <section id="panel-diagnostics" data-view hidden>
   <h1 class="page-heading" tabindex="-1">Diagnostics</h1>
-  <section class="panel"><div class="panel-h"><h2>Live event log</h2><span id="logStatus" role="status">Disconnected</span></div>
+  <section class="panel"><div class="panel-h"><h2>Live event log</h2><span id="logStatus" class="muted" role="status">Disconnected</span></div>
     <div class="panel-b">
-      <p class="muted">Recent events are kept in memory until restart. Debug adds tuning and slow-send details and resets to off after restart.</p>
-      <label><input id="debugLogging" type="checkbox"> Enable debug logging</label>
-      <div><button id="logPause" type="button" aria-pressed="false">Pause display</button> <button id="logClear" type="button">Clear display</button> <button id="logCopy" type="button">Copy log</button></div>
-      <p id="logResult" role="status"></p>
+      <p class="muted" style="margin:0 0 8px">Recent events are kept in memory until restart. Debug adds tuning and slow-send details and resets to off after restart.</p>
+      <label class="switch"><input id="debugLogging" type="checkbox"><span>Enable debug logging <small>· tuning and slow-send details, off after restart</small></span></label>
+      <div class="file-row"><button id="logPause" type="button" aria-pressed="false">Pause display</button><button id="logClear" type="button">Clear display</button><button id="logCopy" type="button">Copy log</button></div>
+      <p id="logResult" class="muted hint" role="status"></p>
       <pre id="logOutput" tabindex="0" aria-label="Diagnostic event log" style="height:22em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
     </div>
   </section>
@@ -420,7 +523,7 @@ canvas {width:100%;height:100%;display:block}
 <section id="panel-settings" data-view hidden>
   <h1 class="page-heading" tabindex="-1">Settings</h1>
   <section class="panel">
-    <div class="panel-h"><h2>Network</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">active after restart</span></div>
+    <div class="panel-h"><h2>Network</h2><span class="muted">active after restart</span></div>
     <div class="panel-b">
       <div class="segmented" id="netMode" role="group" aria-label="IP configuration">
         <button type="button" data-net="0" class="active">DHCP</button>
@@ -444,7 +547,7 @@ canvas {width:100%;height:100%;display:block}
   </section>
 
   <section class="panel">
-    <div class="panel-h"><h2>I/Q stream</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">active after the client reconnects</span></div>
+    <div class="panel-h"><h2>I/Q stream</h2><span class="muted">active after the client reconnects</span></div>
     <div class="panel-b">
       <label class="switch"><input type="checkbox" id="setUint8"><span>8-bit I/Q <small>· half the network traffic</small></span></label>
       <p class="muted" style="margin:12px 0 0">Sends I/Q as 8-bit instead of 16-bit: two bytes per sample instead of four, so 96 kS/s drops from about 3.1 to 1.6 Mbit/s. The trade-off is dynamic range: roughly 48 dB instead of 96 dB, and a higher noise floor on weak signals. The client must request it; SDROxide does that by default. Reconnect the client after changing this.</p>
@@ -452,7 +555,7 @@ canvas {width:100%;height:100%;display:block}
   </section>
 
   <section class="panel">
-    <div class="panel-h"><h2>Experiments</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">applied immediately</span></div>
+    <div class="panel-h"><h2>Experiments</h2><span class="muted">applied immediately</span></div>
     <div class="panel-b">
       <label class="switch"><input type="checkbox" id="setDc"><span>DC blocker <small>· removes the DC spike at center</small></span></label>
       <label class="switch"><input type="checkbox" id="setIq"><span>IQ balancer <small>· image rejection</small></span></label>
@@ -461,32 +564,53 @@ canvas {width:100%;height:100%;display:block}
   </section>
 
   <section class="panel">
-    <div class="panel-h"><h2>Receiver</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">applied immediately</span></div>
+    <div class="panel-h"><h2>Receiver</h2><span class="muted">applied immediately</span></div>
     <div class="panel-b">
       <div class="field-grid">
-        <label class="field"><span>Gain</span>
-          <select id="setGain">
-            <option value="0">Automatic (AGC)</option>
-            <option value="9">Max sensitivity (0 dB attenuation)</option>
-            <option value="8">6 dB attenuation</option>
-            <option value="7">12 dB attenuation</option>
-            <option value="6">18 dB attenuation</option>
-            <option value="5">24 dB attenuation</option>
-            <option value="4">30 dB attenuation</option>
-            <option value="3">36 dB attenuation</option>
-            <option value="2">42 dB attenuation</option>
-            <option value="1">48 dB attenuation</option>
+        <label class="field"><span>Gain index</span>
+          <select id="setGain" aria-describedby="gainHint">
+          <option value="0">0 · AGC on (receiver sets gain)</option>
+          <option value="9">9 · AGC off · 0 dB attenuation · max sensitivity</option>
+          <option value="8">8 · AGC off · 6 dB attenuation</option>
+          <option value="7">7 · AGC off · 12 dB attenuation</option>
+          <option value="6">6 · AGC off · 18 dB attenuation</option>
+          <option value="5">5 · AGC off · 24 dB attenuation</option>
+          <option value="4">4 · AGC off · 30 dB attenuation</option>
+          <option value="3">3 · AGC off · 36 dB attenuation</option>
+          <option value="2">2 · AGC off · 42 dB attenuation</option>
+          <option value="1">1 · AGC off · 48 dB attenuation · least sensitive</option>
           </select>
         </label>
         <label class="field"><span>AGC threshold</span>
-          <select id="setThreshold">
+          <select id="setThreshold" aria-describedby="thresholdHint">
             <option value="0">Low</option>
             <option value="1">High (more sensitive)</option>
           </select>
         </label>
       </div>
+      <p class="muted hint" id="gainHint" role="status">—</p>
+      <p class="muted hint" id="thresholdHint">The AGC threshold only applies at gain index 0.</p>
+      <details class="steps">
+        <summary>What each gain index does</summary>
+        <table class="steps-table">
+          <caption>Index 0 enables the receiver AGC. Indices 1–9 switch AGC off and set a fixed attenuation in 6 dB steps; a higher index means less attenuation and more gain. SpyServer clients use the same index on their gain control. The LNA +6 dB switch is separate and independent of the index.</caption>
+          <thead><tr><th scope="col">Index</th><th scope="col">AGC</th><th scope="col">Attenuation</th><th scope="col">Typical use</th></tr></thead>
+          <tbody id="gainSteps">
+            <tr><td>0</td><td>On</td><td>Automatic</td><td>Receiver adjusts gain continuously; AGC threshold applies</td></tr>
+            <tr><td>9</td><td>Off</td><td>0 dB</td><td>Weak signals, quiet antenna; best sensitivity</td></tr>
+            <tr><td>8</td><td>Off</td><td>6 dB</td><td>Normal HF use when band noise or signals are moderate</td></tr>
+            <tr><td>7</td><td>Off</td><td>12 dB</td><td>Normal HF use when band noise or signals are moderate</td></tr>
+            <tr><td>6</td><td>Off</td><td>18 dB</td><td>Normal HF use when band noise or signals are moderate</td></tr>
+            <tr><td>5</td><td>Off</td><td>24 dB</td><td>Strong signals, large antenna or nearby broadcast stations</td></tr>
+            <tr><td>4</td><td>Off</td><td>30 dB</td><td>Strong signals, large antenna or nearby broadcast stations</td></tr>
+            <tr><td>3</td><td>Off</td><td>36 dB</td><td>Strong signals, large antenna or nearby broadcast stations</td></tr>
+            <tr><td>2</td><td>Off</td><td>42 dB</td><td>Very strong signals close to overload (clip! in the panel)</td></tr>
+            <tr><td>1</td><td>Off</td><td>48 dB</td><td>Very strong signals close to overload (clip! in the panel)</td></tr>
+          </tbody>
+        </table>
+      </details>
       <label class="switch" style="margin-top:12px"><input type="checkbox" id="setLna"><span>LNA +6 dB <small>· postamp, digitally compensated</small></span></label>
-      <p class="muted" style="margin:12px 0 0">Gain and threshold apply immediately. SDROxide may override the gain during a session.</p>
+      <p class="muted" style="margin:12px 0 0">Gain and threshold apply immediately. A SpyServer client such as SDROxide may set another gain index during a session.</p>
     </div>
   </section>
 
@@ -517,9 +641,15 @@ canvas {width:100%;height:100%;display:block}
 <section id="panel-changelog" data-view hidden>
   <h1 class="page-heading" tabindex="-1">Changelog</h1>
   <section class="panel">
-    <div class="panel-h"><h2>Release notes</h2><span class="muted" style="letter-spacing:.06em;text-transform:none">semantic versioning</span></div>
+    <div class="panel-h"><h2>Release notes</h2><span class="muted">semantic versioning</span></div>
     <div class="panel-b changelog">
       <p class="muted" style="margin:0 0 10px;font-size:13px">Current firmware version: <b id="changelogVersion">—</b></p>
+
+      <h3>0.9.0</h3>
+      <ul>
+        <li>Restyled the dashboard in the Zed-style One Dark / One Light design shared with WSPRscope, with a collapsible receiver status panel (Ctrl+B) and a status bar.</li>
+        <li>Gain is shown and selected by index (0 = AGC, 1–9 = AGC off with 48–0 dB attenuation), with an explanation of every step.</li>
+      </ul>
 
       <h3>0.8.2</h3>
       <ul><li>Smoother spectrum: dropped blocks no longer reset the FFT lane.</li></ul>
@@ -619,6 +749,14 @@ canvas {width:100%;height:100%;display:block}
 </main>
 </div>
 
+<footer class="statusbar">
+  <button type="button" class="icon" id="sideToggle" aria-controls="sidePanel" aria-pressed="true" aria-label="Receiver panel" title="Toggle receiver panel (Ctrl+B)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></svg></button>
+  <span class="mono" id="statusClock">--:--:-- UTC</span>
+  <span class="hide-sm" id="statusSpy">SpyServer —</span>
+  <span class="right"><span class="hide-sm" id="statusUptime">—</span><span class="mono" id="statusVersion">—</span></span>
+</footer>
+</div>
+
 <script>
 const el = id => document.getElementById(id);
 const mb = n => (n / 1048576).toFixed(2) + ' MiB';
@@ -645,6 +783,32 @@ applyTheme(savedTheme() || (media.matches ? 'light' : 'dark'));
 media.addEventListener('change', () => {
   if (!savedTheme()) applyTheme(media.matches ? 'light' : 'dark');
 });
+const narrow = matchMedia('(max-width: 900px)');
+function savedSide() {
+  try { return localStorage.getItem('espairspy-side'); } catch { return null; }
+}
+function setSide(open, remember) {
+  el('sidePanel').hidden = !open;
+  el('sideToggle').setAttribute('aria-pressed', String(open));
+  if (remember && !narrow.matches) try { localStorage.setItem('espairspy-side', open ? 'open' : 'closed'); } catch {}
+  graph();
+}
+setSide(!narrow.matches && savedSide() !== 'closed', false);
+narrow.addEventListener('change', () => setSide(!narrow.matches && savedSide() !== 'closed', false));
+el('sideToggle').onclick = () => setSide(el('sidePanel').hidden, true);
+el('sideClose').onclick = () => { setSide(false, true); el('sideToggle').focus(); };
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
+    e.preventDefault(); setSide(el('sidePanel').hidden, true);
+  } else if (e.key === 'Escape' && narrow.matches && !el('sidePanel').hidden) {
+    setSide(false, false); el('sideToggle').focus();
+  }
+});
+function tick() {
+  el('statusClock').textContent = new Date().toISOString().slice(11, 19) + ' UTC';
+  setTimeout(tick, 1000 - Date.now() % 1000);
+}
+tick();
 el('theme').onclick = () => {
   const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
   try { localStorage.setItem('espairspy-theme', next); } catch {}
@@ -676,7 +840,7 @@ function graph() {
   if (!w || !h) return;
   c.width = w * dpr; c.height = h * dpr;
   const x = c.getContext('2d'); x.scale(dpr, dpr);
-  x.font = '12px system-ui, sans-serif';
+  x.font = '11px ' + css('--font-mono', 'monospace');
   const l = 46, r = w - 10, t = 10, b = h - 28;
   drawGrid(x, w, h, '%', l, r, t, b, 4);
   const span = range === '5m' ? 300 : range === '1h' ? 3600 : 86400;
@@ -707,7 +871,7 @@ function networkGraph(span) {
   if (!w || !h) return;
   c.width = w * dpr; c.height = h * dpr;
   const x = c.getContext('2d'); x.scale(dpr, dpr);
-  x.font = '12px system-ui, sans-serif';
+  x.font = '11px ' + css('--font-mono', 'monospace');
   const l = 58, r = w - 10, t = 10, b = h - 28;
   drawGrid(x, w, h, ' Mb/s', l, r, t, b, 4);
   x.fillStyle = css('--muted', '#5d7a6d');
@@ -784,7 +948,7 @@ function renderStatus(s) {
   el('iqRate').textContent = s.iq_streaming === false ? 'Idle' : rate(s.iq_sample_rate);
   el('frequency').textContent = s.frequency ? (s.frequency / 1000000).toFixed(6) + ' MHz' : '—';
   el('iqFrequency').textContent = s.iq_frequency ? (s.iq_frequency / 1000000).toFixed(6) + ' MHz' : 'No client';
-  el('receiverGain').textContent = s.receiver_gain === 0 ? 'Automatic (AGC)' : 'Attenuation ' + ((9 - s.receiver_gain) * 6) + ' dB';
+  el('receiverGain').textContent = gainLabel(s.receiver_gain);
   el('loFrequency').textContent = s.lo_frequency ? (s.lo_frequency / 1000000).toFixed(6) + ' MHz' : '—';
   el('calibration').textContent = s.calibration_valid ? s.calibration_ppb + ' ppb' : 'Unavailable';
   el('usbCompletions').textContent = s.usb_completions.toLocaleString('en-US');
@@ -804,7 +968,7 @@ function renderStatus(s) {
   el('nvs').textContent = s.nvs_used + ' / ' + s.nvs_total + ' items';
   el('idf').textContent = s.idf_version;
   el('ovAirspyFw').textContent = s.airspy_firmware || 'Unavailable';
-  el('ovGain').textContent = s.receiver_gain === 0 ? 'Automatic (AGC)' : 'Attenuation ' + ((9 - s.receiver_gain) * 6) + ' dB';
+  el('ovGain').textContent = gainLabel(s.receiver_gain);
   el('ovCal').textContent = s.calibration_valid ? s.calibration_ppb + ' ppb' : 'Unavailable';
   el('ovBlocks').textContent = s.usb_blocks.toLocaleString('en-US');
   el('ovDrops').textContent = s.dropped_blocks.toLocaleString('en-US');
@@ -830,8 +994,52 @@ function renderStatus(s) {
   el('systemHeap').textContent = Number.isFinite(s.internal_heap_free) ? kib(s.internal_heap_free) : 'Unavailable';
   el('systemPsram').textContent = s.psram_state === 'active' ? mb(s.psram_heap_free) : 'Unavailable';
   el('changelogVersion').textContent = s.version;
+  renderSide(s, streaming);
   psramActive = s.psram_state === 'active';
   el('psramLegend').hidden = !psramActive;
+}
+
+function gainLabel(g, short) {
+  if (!Number.isInteger(g) || g < 0 || g > 9) return '—';
+  if (short) return g === 0 ? '0 · AGC' : g + ' · ' + (9 - g) * 6 + ' dB att.';
+  return 'Index ' + g + ' · ' + (g === 0 ? 'AGC on' : 'AGC off, ' + (9 - g) * 6 + ' dB attenuation');
+}
+function showGainChoice() {
+  const g = Number(el('setGain').value);
+  el('gainHint').textContent = g === 0
+    ? 'Index 0: the receiver AGC sets the gain automatically, using the AGC threshold below.'
+    : 'Index ' + g + ': AGC off with a fixed ' + (9 - g) * 6 + ' dB attenuation' +
+      (g === 9 ? ' (maximum sensitivity).' : ', ' + (9 - g) * 6 + ' dB less gain than index 9.');
+  el('thresholdHint').textContent = g === 0
+    ? 'The AGC threshold is active at this index.'
+    : 'The AGC threshold is not used while AGC is off (index 1–9).';
+  for (const row of el('gainSteps').rows || []) row.classList.toggle('current', row.cells[0].textContent === String(g));
+}
+el('setGain').onchange = showGainChoice;
+
+const setDot = (id, kind) => { el(id).className = 'dot' + (kind ? ' ' + kind : ''); };
+function renderSide(s, streaming) {
+  setDot('sideAirspyDot', s.airspy_connected ? 'ok' : 'bad');
+  el('sideAirspy').textContent = s.airspy_connected ? 'Connected' : 'Disconnected';
+  el('sideFirmware').textContent = s.airspy_firmware || '—';
+  el('sideFreq').textContent = el('frequency').textContent;
+  el('sideGain').textContent = gainLabel(s.receiver_gain, true);
+  const clips = (s.mixer_clipped_components || 0) + (s.digital_clipped_components || 0);
+  el('sideClip').textContent = clips ? 'clip! ' + count(clips) : 'ok';
+  el('sideClip').className = clips ? 'warn' : '';
+  const spy = streaming ? 'Streaming' : s.spy_client ? 'Client connected' : s.spy_listening === false ? 'Not listening' : 'Listening';
+  setDot('sideSpyDot', streaming ? 'ok' : s.spy_listening === false ? 'bad' : '');
+  el('sideSpy').textContent = spy;
+  el('sideRate').textContent = streaming ? rate(s.iq_sample_rate) : 'Idle';
+  el('sideNet').textContent = Number.isFinite(s.network_kbps) ? (s.network_kbps / 1000).toFixed(2) + ' Mb/s' : '—';
+  el('sideDrops').textContent = count(s.dropped_blocks);
+  setDot('sideNodeDot', 'ok');
+  el('sideCpu').textContent = (s.cpu10 / 10).toFixed(1) + '%';
+  el('sideEth').textContent = s.ethernet_mbps ? s.ethernet_mbps + ' Mb/s' : '—';
+  el('sideUptime').textContent = el('uptime').textContent;
+  el('statusSpy').textContent = 'SpyServer · ' + spy.toLowerCase();
+  el('statusUptime').textContent = 'up ' + el('uptime').textContent;
+  el('statusVersion').textContent = 'v' + s.version;
 }
 
 async function refreshHistory(force = false) {
@@ -895,6 +1103,7 @@ async function poll() {
     delay = 10000;
     lastUsb = null;
     setConnection('Unreachable', 'bad');
+    setDot('sideNodeDot', 'bad');
     el('freshness').textContent = receivedAt
       ? 'Telemetry is stale. Last update at ' + new Date(receivedAt).toLocaleTimeString('en-US') + '.'
       : 'Waiting for device telemetry. Retrying automatically.';
@@ -972,6 +1181,7 @@ async function loadSettings() {
     el('setIq').disabled = !s.iq_available;
     el('setGain').value = String(s.gain ?? 0);
     el('setThreshold').value = String(s.agc_threshold ?? 0);
+    showGainChoice();
     el('setLna').checked = !!s.lna;
     el('expNote').textContent = (s.dc_available || s.iq_available)
       ? 'Changes are applied immediately, without a restart.'
@@ -1093,6 +1303,7 @@ document.querySelectorAll('[data-panel]').forEach(b => b.onclick = () => {
   if (activeView === 'diagnostics') stopLog();
   activeView = b.dataset.panel;
   if (activeView === 'diagnostics') void startLog();
+  if (narrow.matches) setSide(false, false);
   el('panel-' + activeView).querySelector('h1').focus();
   if (activeView === 'statistics') { graph(); void poll(); }
   if (b.dataset.panel === 'settings') loadSettings();
