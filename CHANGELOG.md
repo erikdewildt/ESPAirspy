@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   with 48–0 dB attenuation. Settings explains each index and when the AGC
   threshold applies.
 
+### Added
+- Publish a versioned GitHub Release automatically after the main-branch CI
+  tests and firmware build succeed. Release assets include OTA and factory
+  images with checksums and installation notes.
+
 ## [0.8.2] - 2026-11-21
 
 ### Fixed
