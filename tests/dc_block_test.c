@@ -1,7 +1,8 @@
 /* Host test for the DC blocker (main/dc_block.c).
  *
  * Verifies a large DC offset is removed, a weak tone near DC survives the
- * blocker, and that removing DC first un-biases an IQ-imbalance estimate (a DC
+ * blocker, that a fractional DC leaves no residue after int16 rounding, and
+ * that removing DC first un-biases an IQ-imbalance estimate (a DC
  * offset would otherwise corrupt E[I*Q] / E[Q^2]).
  *
  * Compile:
@@ -20,7 +21,7 @@ static const double tau = 6.2831853071795864769;
 #define RATE 768000u
 #define N 768000u    /* 1 second */
 #define SETTLE 60000u /* skip the blocker transient (6 time constants) */
-#define F 100.0
+#define F 1000.0
 
 static double component_mean(const int16_t *s, size_t n)
 {
@@ -94,13 +95,39 @@ int main(void)
         assert(fabs((double)b.sin_phi - sin(PHI)) < 0.01);
     }
 
-    /* 4. Silence must stay silent. */
+    /* 4. A fractional DC under ~1 LSB of noise (the HF+ LO leak at high
+     * attenuation) must not leave a DC residue through the int16 rounding. */
+    {
+        uint32_t seed = 12345;
+        for (size_t i = 0; i < N; i++) {
+            double n[2];
+            for (int k = 0; k < 2; k++) {
+                double u = 0;
+                for (int j = 0; j < 4; j++) { seed = seed * 1664525u + 1013904223u; u += (seed >> 8) / 16777216.0; }
+                n[k] = (u - 2.0) * 0.7;
+            }
+            buf[2 * i] = (int16_t)lround(37.4 + n[0]);
+            buf[2 * i + 1] = (int16_t)lround(-12.3 + n[1]);
+        }
+        dc_block_init(&d);
+        for (size_t off = 0; off < N; ) {
+            size_t len = 4096; if (len > N - off) len = N - off;
+            dc_block_process(&d, buf + 2 * off, len); off += len;
+        }
+        double mq = component_mean(buf + 2 * SETTLE, N - SETTLE), mi = 0;
+        for (size_t i = SETTLE; i < N; i++) mi += buf[2 * i + 1];
+        mi /= N - SETTLE;
+        printf("Fractional DC 37.4/-12.3 LSB under 0.7 LSB noise -> residue %.4f / %.4f LSB\n", mq, mi);
+        assert(fabs(mq) < 0.02 && fabs(mi) < 0.02);
+    }
+
+    /* 5. Silence must stay silent. */
     dc_block_init(&d);
     int16_t zero[512] = {0};
     for (int i = 0; i < 1024; i++) dc_block_process(&d, zero, 256);
     for (int i = 0; i < 512; i++) assert(zero[i] == 0);
 
     free(buf);
-    puts("DC blocker: offset removal, near-DC tone, balance de-bias and silence passed");
+    puts("DC blocker: offset removal, near-DC tone, balance de-bias, fractional DC and silence passed");
     return 0;
 }

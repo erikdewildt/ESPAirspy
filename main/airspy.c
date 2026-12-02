@@ -278,8 +278,7 @@ static void bulk_cb(usb_transfer_t *t)
 static esp_err_t tune(uint32_t hz)
 {
     double adjusted=airspy_adjusted_frequency(hz,atomic_load(&calibration_ppb));
-    uint32_t khz=(uint32_t)lround(adjusted/1000.0);
-    if(khz<180) khz=180;
+    uint32_t khz=airspy_lo_khz(adjusted);
     uint8_t buf[4]={khz>>24,khz>>16,khz>>8,khz};
     bootinfo_set_reason("tune command");
     esp_err_t e=lo_hz==khz*1000?ESP_OK:control(0x40,2,0,0,buf,sizeof(buf));

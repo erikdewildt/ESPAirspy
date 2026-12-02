@@ -16,6 +16,11 @@ bool airspy_parse_frontend_config(const uint8_t *data,size_t size,uint16_t *vctc
     /* The vendor request carries the trim in 16-bit wValue, as upstream. */
     *vctcxo=(uint16_t)le32(data+8);*options=le32(data+12);return true;
 }
+uint32_t airspy_lo_khz(double adjusted_hz)
+{
+    long khz=lround((adjusted_hz+AIRSPY_IF_SHIFT_HZ)/1000.0);
+    return khz<180?180u:(uint32_t)khz;
+}
 double airspy_adjusted_frequency(uint32_t requested_hz,int32_t ppb)
 {
     return requested_hz*(1.0+(double)ppb*1e-9);

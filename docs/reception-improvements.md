@@ -2,7 +2,7 @@
 
 Research note, 2026-12-01, written against firmware 0.4.x (`main` at
 `89a8efc`). Candidate 1 (factory VCTCXO trim and front-end options) shipped in
-0.9.1; re-check the others against 0.9.x before implementing them. Each candidate lists the files it touches, the expected
+0.9.1 and candidate 3 (IF shift) in 0.9.2; re-check the others against 0.9.x before implementing them. Each candidate lists the files it touches, the expected
 benefit, the cost on the ESP32-P4 and the USB callback, and how to measure it.
 Upstream behaviour was checked against `libairspyhf/src/airspyhf.c` and
 `airspyhf_commands.h` (airspy/airspyhf, `master`). `iqbalancer.c` was not
@@ -106,6 +106,18 @@ at the true LO.
 
 Caveat: the 180 kHz LO floor and the `lo_hz` cache work unchanged. Clients that
 assume the spike is at the centre lose nothing.
+
+**Shipped in 0.9.2**, together with a wider DC blocker (pole 0.999, ~120 Hz
+instead of ~12 Hz). Hardware measurement at 24.9165 MHz, 48 kS/s, gain index 1
+(48 dB attenuation): with LO = f the leak stood about 28 dB above the noise
+floor in 2.9 Hz bins, a few hertz around the LO; the narrow DC blocker removed
+only the exact DC bin. The same firmware without the 0.9.1 front-end requests
+showed the same level, so candidate 1 did not cause it. At gain index 9 the
+leak is below the noise floor. The IF shift moved the line to +5 kHz, but the
+wider notch did not lower it: the residue came from the DC blocker rounding
+its output to int16 (the fractional DC, up to 0.5 LSB, stays when the noise is
+about 1 LSB). 0.9.2 rounds with first-order error feedback, which removes it
+(`tests/dc_block_test.c`, case 4).
 
 ### 4. Native low-IF rates
 

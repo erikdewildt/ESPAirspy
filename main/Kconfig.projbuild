@@ -54,9 +54,9 @@ config AIRSPY_DC_REMOVE
     bool "Remove the baseband DC offset (DC blocker)"
     default n
     help
-        Applies a first-order high-pass (~12 Hz cutoff at 768 kS/s) to the raw
-        I/Q stream, removing the HF+ LO-leakage DC spike at the passband center.
-        This un-masks weak signals within a few Hz of center and keeps the DC
-        offset from biasing the IQ-imbalance estimate. It also attenuates any
-        signal within ~12 Hz of the center frequency.
+        Applies a first-order high-pass (~120 Hz cutoff at 768 kS/s) to the raw
+        I/Q stream, removing the HF+ LO-leakage spike. The LO sits 5 kHz above
+        the requested frequency, so the spike and the notch are 5 kHz off the
+        stream centre. It also keeps the DC offset from biasing the
+        IQ-imbalance estimate and attenuates any signal within ~120 Hz of the LO.
 endmenu

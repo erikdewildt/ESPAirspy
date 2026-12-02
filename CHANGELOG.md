@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-02
+
+### Fixed
+- Remove the LO-leak line that stood in the middle of the spectrum with high
+  attenuation (gain index 1: about 28 dB above the noise floor). The DC
+  blocker rounded its output to int16, which left the fractional part of the
+  DC (up to 0.5 LSB) in the stream; with only about 1 LSB of noise that showed
+  as a line. The rounding now uses error feedback, so no DC residue is left.
+  The line was not caused by the 0.9.1 front-end options: the same firmware
+  without those requests showed the same level.
+- Move the LO 5 kHz above the requested frequency, as libairspyhf does in
+  zero-IF mode; the mixer shifts the signal back. Any leak and the DC-blocker
+  notch now sit 5 kHz off the tuned frequency, and at 12 kS/s outside the
+  passband.
+- Widen the DC blocker from ~12 Hz to ~120 Hz so it also removes the slow
+  drift of the LO leak. With the IF shift the notch no longer touches the
+  tuned frequency.
+
 ## [0.9.1] - 2026-12-01
 
 ### Fixed
