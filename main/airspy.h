@@ -36,6 +36,14 @@ uint32_t airspy_received_blocks(void);
 uint32_t airspy_usb_completions(void);
 uint32_t airspy_usb_empty(void);
 void airspy_iq_buffer_stats(uint64_t *lost_samples, size_t *capacity, size_t *peak_estimate);
+/* Complex samples the receiver delivered while the client stream was stopped
+ * (no client, or the gap around a retune). input_iq_samples plus this value
+ * is everything the receiver sent. */
+uint64_t airspy_input_stopped_samples(void);
+/* Samples the receiver did not deliver around short stream stops (retunes),
+ * from the last block before the stop to 200 ms after the resume, measured
+ * against the ESP clock; a single window can be slightly negative. */
+int64_t airspy_input_gap_samples(void);
 void airspy_input_level_counts(uint64_t *samples,uint64_t *near_rail,uint64_t *mixer_clipped);
 void airspy_request_frequency(uint32_t hz);
 void airspy_set_streaming(bool enabled);

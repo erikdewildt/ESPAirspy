@@ -16,6 +16,7 @@ uint64_t spy_server_clipped_components(void);
 
 typedef struct {
     uint64_t samples_sent;
+    uint64_t discarded_samples; /* input samples dropped from the ring at a retune or stream stop */
     uint32_t empty_reads;
     uint32_t send_failures;
     uint32_t max_send_us;

@@ -74,7 +74,9 @@ static bool iq_overrun(const connection_t *c)
 }
 static void discard_pending(connection_t *c)
 {
-    while(airspy_read(c->buffer,BLOCK,0)>0){}
+    size_t n,bytes=0;
+    while((n=airspy_read(c->buffer,BLOCK,0))>0)bytes+=n;
+    portENTER_CRITICAL(&stats_lock);iq_stats.discarded_samples+=bytes/4;portEXIT_CRITICAL(&stats_lock);
     iq_decimator_reset(c->decimator,c->decimator->stages);
 }
 static bool send_all(int s,const void *data,size_t len)

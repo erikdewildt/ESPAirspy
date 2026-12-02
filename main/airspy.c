@@ -85,13 +85,22 @@ static uint8_t factory_configuration[256];
 static atomic_bool configuration_available;
 static atomic_uint actual_lo_hz;
 static portMUX_TYPE input_stats_lock=portMUX_INITIALIZER_UNLOCKED;
-static uint64_t input_samples,input_near_rail,mixer_clipped,ring_lost_samples;
+static uint64_t input_samples,input_near_rail,mixer_clipped,ring_lost_samples,stopped_samples;
+static int64_t gap_samples,last_block_us,gap_start_us,gap_resume_us;static uint64_t gap_start_samples;
 static size_t ring_capacity,ring_peak_estimate;
 void airspy_iq_buffer_stats(uint64_t *lost_samples,size_t *capacity,size_t *peak_estimate)
 {
     portENTER_CRITICAL(&input_stats_lock);
     *lost_samples=ring_lost_samples;*capacity=ring_capacity;*peak_estimate=ring_peak_estimate;
     portEXIT_CRITICAL(&input_stats_lock);
+}
+int64_t airspy_input_gap_samples(void)
+{
+    portENTER_CRITICAL(&input_stats_lock);int64_t value=gap_samples;portEXIT_CRITICAL(&input_stats_lock);return value;
+}
+uint64_t airspy_input_stopped_samples(void)
+{
+    portENTER_CRITICAL(&input_stats_lock);uint64_t value=stopped_samples;portEXIT_CRITICAL(&input_stats_lock);return value;
 }
 void airspy_input_level_counts(uint64_t *samples,uint64_t *near_rail,uint64_t *mixed_clips)
 {
@@ -135,6 +144,28 @@ void airspy_set_streaming(bool on)
     /* After disabling, wait for a producer that had already observed true.
      * Later callbacks see false and cannot append to the stream buffer. */
     if(!on)while(atomic_load(&writer_busy))vTaskDelay(1);
+    /* Open a gap window at the last block before a stop and close it in
+     * bulk_cb 200 ms after the resume (see account_gap). */
+    portENTER_CRITICAL(&input_stats_lock);
+    if(!on && !gap_start_us && last_block_us) { gap_start_us=last_block_us;gap_start_samples=input_samples+stopped_samples;gap_resume_us=0; }
+    if(on && gap_start_us)gap_resume_us=esp_timer_get_time();
+    portEXIT_CRITICAL(&input_stats_lock);
+}
+/* The HF+ sends nothing for a while after a retune. Around each stop, compare
+ * what it delivered with what the ESP clock says it should have, from the last
+ * block before the stop to the first block 200 ms after the resume. Both ends
+ * are block completions, so the block size does not bias the result. Windows
+ * over 10 s (idle) are dropped; there the ESP clock error would dominate.
+ * Call with input_stats_lock held. */
+static void account_gap(int64_t now)
+{
+    uint64_t total=input_samples+stopped_samples;
+    if(gap_start_us && gap_resume_us && now-gap_resume_us>200000) {
+        if(now-gap_start_us<10000000)
+            gap_samples+=(now-gap_start_us)*(int64_t)atomic_load(&rate_hz)/1000000-(int64_t)(total-gap_start_samples);
+        gap_start_us=gap_resume_us=0;
+    }
+    last_block_us=now;
 }
 size_t airspy_read(void *p,size_t len,TickType_t wait) { return xStreamBufferReceive(iq_ring,p,len,wait); }
 void airspy_set_dsp_options(bool dc_block,bool iq_balance)
@@ -261,10 +292,14 @@ static void bulk_cb(usb_transfer_t *t)
              * pre-send sample plus accepted bytes as an upper estimate. */
             size_t occupancy=ring_capacity-space+queued;
             portENTER_CRITICAL(&input_stats_lock);
-            input_samples+=n/4;input_near_rail+=near;mixer_clipped+=clipped;
+            input_samples+=n/4;input_near_rail+=near;mixer_clipped+=clipped;account_gap(esp_timer_get_time());
             ring_lost_samples+=(n-queued)/4;
             if(occupancy>ring_peak_estimate)ring_peak_estimate=occupancy;
             portEXIT_CRITICAL(&input_stats_lock);
+        } else {
+            /* Received while no client stream runs (idle or a retune). */
+            int64_t now=esp_timer_get_time();
+            portENTER_CRITICAL(&input_stats_lock);stopped_samples+=n/4;account_gap(now);portEXIT_CRITICAL(&input_stats_lock);
         }
         atomic_store(&writer_busy,false);
     } else if(t->status!=USB_TRANSFER_STATUS_COMPLETED) {

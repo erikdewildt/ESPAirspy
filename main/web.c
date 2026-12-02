@@ -229,6 +229,7 @@ static esp_err_t status_get(httpd_req_t *req)
         ",\"psram_state\":\"%s\",\"psram_chip_bytes\":%zu,\"psram_heap_total\":%zu,\"psram_heap_free\":%zu,"
         "\"internal_heap_total\":%zu,\"internal_heap_free\":%zu,"
         "\"iq_ring_lost_samples\":%" PRIu64 ",\"iq_ring_capacity_bytes\":%zu,\"iq_ring_peak_estimate_bytes\":%zu,"
+        "\"input_stopped_samples\":%" PRIu64 ",\"input_gap_samples\":%" PRId64 ",\"iq_discarded_samples\":%" PRIu64 ","
         "\"iq_samples_sent\":%" PRIu64 ",\"iq_empty_reads\":%" PRIu32 ",\"iq_send_failures\":%" PRIu32 ",\"iq_max_send_us\":%" PRIu32 ","
         "\"clock_synced\":%s,\"clock_epoch\":%" PRIu32 ",\"reset_reason\":\"%s\",\"last_restart\":\"%s\",\"coredump_bytes\":%u}",
         spy_server_listening()?"true":"false", airspy_iq_streaming()?"true":"false",
@@ -238,6 +239,7 @@ static esp_err_t status_get(httpd_req_t *req)
         heap_caps_get_total_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         ring_lost_samples,ring_capacity,ring_peak_estimate,
+        airspy_input_stopped_samples(),airspy_input_gap_samples(),iq.discarded_samples,
         iq.samples_sent,iq.empty_reads,iq.send_failures,iq.max_send_us,
         ntp_synced()?"true":"false",ntp_epoch(),reset_reason_name(),bootinfo_previous_reason(),coredump_size());
     if (added < 0 || (size_t)added >= sizeof(json) - pos) return ESP_ERR_INVALID_SIZE;

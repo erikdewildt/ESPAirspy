@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-02
+
+### Added
+- `/api/status` counts `input_stopped_samples` (samples the receiver delivered
+  while the client stream was stopped), `input_gap_samples` (samples the
+  receiver did not deliver while it retuned, against the ESP clock) and
+  `iq_discarded_samples` (samples dropped from the ring at a retune or stream
+  stop). A retune stops the stream
+  for about 35 ms, so a client that changes band every 2-minute WSPR slot
+  received about 300 ppm fewer samples than nominal without any counter
+  showing it. Measured over 15 minutes with a retune every 2 minutes: per
+  retune about 23 ms arrives while the stream is stopped, the HF+ sends
+  nothing for about 9 ms and about 3 ms is discarded from the ring.
+  `input_iq_samples + input_stopped_samples + input_gap_samples` came to
+  −5 ppm of the nominal rate.
+
 ## [0.9.2] - 2026-12-02
 
 ### Fixed
