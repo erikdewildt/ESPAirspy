@@ -1,6 +1,7 @@
 #include "airspy.h"
 #include "airspy_update.h"
 #include "bootinfo.h"
+#include "diagnostics.h"
 #include "iq_mixer.h"
 #include "airspy_tuning.h"
 #include "airspy_signal.h"
@@ -38,6 +39,9 @@
 /* 2 MiB holds about 0.68 s of 768 kS/s input, so a client that stops reading
  * for a moment (window update, GC, UI stall) does not overflow the ring. */
 #define EXTERNAL_RING_BYTES (2 * 1024 * 1024)
+#define RING_GUARD_BYTES 4096
+#define RING_GUARD_AFTER_BYTES EXTERNAL_RING_BYTES
+#define RING_GUARD_WORD 0xA5C3E10Fu
 #define AIRSPY_VID 0x03eb
 #define AIRSPY_PID 0x800c
 #define AIRSPY_SAMBA_PID 0x6124
@@ -88,6 +92,37 @@ static portMUX_TYPE input_stats_lock=portMUX_INITIALIZER_UNLOCKED;
 static uint64_t input_samples,input_near_rail,mixer_clipped,ring_lost_samples,stopped_samples;
 static int64_t gap_samples,last_block_us,gap_start_us,gap_resume_us;static uint64_t gap_start_samples;
 static size_t ring_capacity,ring_peak_estimate;
+/* Twice a crash showed I/Q-like data in the USB host objects in PSRAM, about
+ * 64 KiB past the end of the ring but exactly 2 MiB above addresses inside it:
+ * a ring write with PSRAM address bit 21 flipped. A guard as large as the ring
+ * after it takes every such write, so it cannot reach live objects, and a
+ * small guard before the ring catches an underrun. Both are scanned from the
+ * metrics task; a hit is counted and logged with its offset. */
+static uint32_t *ring_guard[2];
+static const size_t guard_bytes[2]={RING_GUARD_BYTES,RING_GUARD_AFTER_BYTES};
+static uintptr_t ring_address;
+static atomic_uint guard_hits;
+static atomic_int guard_offset;
+static void guard_fill(uint32_t *g,size_t bytes) { for(size_t i=0;i<bytes/4;i++)g[i]=RING_GUARD_WORD; }
+void airspy_iq_ring_guard_check(void)
+{
+    for(int side=0;side<2;side++) {
+        uint32_t *g=ring_guard[side];if(!g)continue;
+        size_t words=guard_bytes[side]/4,first=SIZE_MAX,hit=0;
+        for(size_t i=0;i<words;i++) if(g[i]!=RING_GUARD_WORD) { if(first==SIZE_MAX)first=i;hit++; }
+        if(first==SIZE_MAX)continue;
+        /* Before: negative offset from the ring start. After: offset from the ring end. */
+        int offset=side?(int)(first*4):-(int)(guard_bytes[side]-first*4);
+        atomic_fetch_add(&guard_hits,1);atomic_store(&guard_offset,offset);
+        diagnostics_event(false,"I/Q ring guard %s the ring written: first offset %d, %u words, first word 0x%08" PRIx32,
+            side?"after":"before",offset,(unsigned)hit,g[first]);
+        guard_fill(g,guard_bytes[side]);
+    }
+}
+void airspy_iq_ring_guard(uint32_t *hits,int32_t *last_offset,uintptr_t *address)
+{
+    *hits=atomic_load(&guard_hits);*last_offset=atomic_load(&guard_offset);*address=ring_address;
+}
 void airspy_iq_buffer_stats(uint64_t *lost_samples,size_t *capacity,size_t *peak_estimate)
 {
     portENTER_CRITICAL(&input_stats_lock);
@@ -621,9 +656,16 @@ esp_err_t airspy_start(SemaphoreHandle_t ready)
 #if CONFIG_SPIRAM
     // Only copied I/Q samples go to PSRAM. USB DMA and FreeRTOS control stay internal.
     static StaticStreamBuffer_t control;
-    uint8_t *storage = heap_caps_malloc(EXTERNAL_RING_BYTES + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (storage) {
+    const size_t ring_bytes = (EXTERNAL_RING_BYTES + 1 + 3) & ~(size_t)3;
+    uint8_t *block = heap_caps_malloc(RING_GUARD_BYTES + ring_bytes + RING_GUARD_AFTER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (block) {
+        uint8_t *storage = block + RING_GUARD_BYTES;
+        guard_fill((uint32_t *)block, RING_GUARD_BYTES);
+        guard_fill((uint32_t *)(storage + ring_bytes), RING_GUARD_AFTER_BYTES);
+        ring_guard[0] = (uint32_t *)block; ring_guard[1] = (uint32_t *)(storage + ring_bytes);
+        ring_address = (uintptr_t)storage;
         iq_ring = xStreamBufferCreateStatic(EXTERNAL_RING_BYTES + 1, 1, storage, &control);
+        ESP_LOGI(TAG, "I/Q ring at %p..%p", storage, storage + EXTERNAL_RING_BYTES + 1);
     }
 #endif
     if (!iq_ring) iq_ring = xStreamBufferCreate(INTERNAL_RING_BYTES, 1);

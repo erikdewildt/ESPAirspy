@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-04
+
+### Added
+- Guard bands around the I/Q ring in PSRAM: 4 KiB before it and 2 MiB after
+  it, scanned every 5 s by the metrics task. `/api/status` reports
+  `iq_ring_address`, `iq_ring_guard_hits` and `iq_ring_guard_offset`; the
+  diagnostics log names the side, offset and size of each hit. Two crashes (a
+  load fault in the USB client task) showed I/Q-like data in USB host objects
+  in PSRAM about 64 KiB past the ring end, exactly 2 MiB above addresses inside
+  the ring, which points at ring writes with PSRAM address bit 21 flipped.
+  With the 2 MiB guard every such write lands in the guard instead of in live
+  objects, and is counted.
+- Core dumps now include internal RAM (.bss, .data and heap), so the stream
+  buffer and USB host state can be read after a crash.
+
 ## [0.9.3] - 2026-12-02
 
 ### Added

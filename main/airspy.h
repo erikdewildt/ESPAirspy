@@ -36,6 +36,10 @@ uint32_t airspy_received_blocks(void);
 uint32_t airspy_usb_completions(void);
 uint32_t airspy_usb_empty(void);
 void airspy_iq_buffer_stats(uint64_t *lost_samples, size_t *capacity, size_t *peak_estimate);
+/* Writes caught in the guard bands around the I/Q ring, the last offset hit and the ring start address. */
+void airspy_iq_ring_guard(uint32_t *hits, int32_t *last_offset, uintptr_t *address);
+/* Scan the guard bands; slow (2 MiB), call from a low-priority task. */
+void airspy_iq_ring_guard_check(void);
 /* Complex samples the receiver delivered while the client stream was stopped
  * (no client, or the gap around a retune). input_iq_samples plus this value
  * is everything the receiver sent. */
