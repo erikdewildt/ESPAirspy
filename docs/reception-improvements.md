@@ -76,16 +76,17 @@ At 768 kS/s the HF+ runs zero-IF. libairspyhf runs `iq_balancer_process`
 whenever `enable_dsp` is set and the rate is not low-IF (comment: "Zero IF
 requires external IQ correction"). The official SpyServer therefore delivers
 corrected I/Q, and SpyServer clients usually do not correct images themselves.
-`main/iq_balance_freq.c` is a port of that balancer, but it is disabled in
-`sdkconfig.p4`. The static Gram-Schmidt balancer (`main/iq_balance.c`) is biased
-by asymmetric spectra and should not become the default. Use the following steps:
+Since 0.10.0 `main/iq_balance_freq.c` is compiled in with its own estimator, but
+switched off by default. The earlier port of the libairspyhf balancer averaged
+too briefly at the FFT rate used here and could strengthen the image. The static
+Gram-Schmidt balancer (`main/iq_balance.c`) is biased by asymmetric spectra and
+should not become the default. Validate as follows:
 
 1. Run `tests/hardware_balance_analysis.py` and `tests/hardware_sensitivity_test.py`
    on a strong in-band station with the frequency balancer on and off. Record the
    image level relative to the carrier at several offsets.
-2. If it is better at every offset and the counters show no new drops, set
-   `CONFIG_AIRSPY_IQ_BALANCE_FREQ=y` in `sdkconfig.p4`. The runtime toggle in
-   settings still lets users disable it.
+2. If it is better at every offset and the counters show no new drops, make it
+   the default in `default_iq()` in `main/settings.c`.
 
 Cost: a few multiply-adds per sample in `bulk_cb`, plus an FFT task at priority
 4. This needs the transport counters from `docs/performance.md` under FFT load.

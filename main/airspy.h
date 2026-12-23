@@ -80,4 +80,7 @@ void airspy_usb_power_cycle(void);
 
 /* Enable/disable the runtime DSP experiment stages (DC blocker, IQ balance).
  * Only effective for stages compiled into this build; safe to call anytime. */
+/* Image level the adaptive IQ balancer is correcting, in dB relative to the
+ * signal. False when that stage is off or not compiled in. */
+bool airspy_image_level(float *db);
 void airspy_set_dsp_options(bool dc_block, bool iq_balance);

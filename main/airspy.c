@@ -215,6 +215,17 @@ void airspy_set_dsp_options(bool dc_block,bool iq_balance)
     atomic_store(&dsp_reset,true);
 }
 
+bool airspy_image_level(float *db)
+{
+#if CONFIG_AIRSPY_IQ_BALANCE_FREQ
+    if(!balance_freq.work || !atomic_load(&dsp_iq))return false;
+    *db=iq_balance_freq_image_db(&balance_freq);
+    return true;
+#else
+    (void)db;return false;
+#endif
+}
+
 static void usb_event(const usb_host_client_event_msg_t *msg,void *arg)
 {
     (void)arg;
@@ -650,8 +661,7 @@ esp_err_t airspy_start(SemaphoreHandle_t ready)
     iq_balance_init(&balance);
 #endif
 #if CONFIG_AIRSPY_IQ_BALANCE_FREQ
-    iq_balance_freq_init(&balance_freq);
-    iq_balance_freq_start_task(&balance_freq, 4);
+    if(!iq_balance_freq_start(&balance_freq,4))ESP_LOGW(TAG,"IQ balancer unavailable: out of memory");
 #endif
 #if CONFIG_SPIRAM
     // Only copied I/Q samples go to PSRAM. USB DMA and FreeRTOS control stay internal.

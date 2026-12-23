@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-23
+
+### Added
+- The adaptive I/Q balancer is compiled in and can be switched on under
+  Settings, Experiments. It is off by default: it has only been tested on
+  simulated signals so far. `/api/status` reports the image level it corrects
+  as `iq_image_db`, also shown with the frequency and gain.
+
+### Changed
+- The balancer has a new estimator. The previous port of the libairspyhf search
+  averaged too briefly for the FFT rate used here: on simulated wideband noise
+  it raised a -48 dB image to -39 dB on average. The new one averages the
+  correlation between mirrored FFT bins over about 100 seconds and solves for
+  the imbalance directly. In the host test the image drops from -48 dB to
+  -56 dB or lower on noise and to -71 dB or lower with stations present.
+- It needs about 12 KiB of PSRAM and a 3 KiB task stack, instead of about 40 KiB
+  of internal RAM. The correction rounds with error feedback, like the DC
+  blocker.
+
 ## [0.9.6] - 2026-12-23
 
 ### Added

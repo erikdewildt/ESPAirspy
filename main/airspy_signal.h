@@ -12,3 +12,14 @@ static inline int16_t airspy_quantize_i16(float value)
     float limited = fmaxf(-32768.f, fminf(32767.f, value));
     return (int16_t)(limited + copysignf(.5f, limited));
 }
+
+/* Round with first-order error feedback: signals and offsets below one LSB
+ * survive on average. A clipped sample does not carry its error. */
+static inline int16_t airspy_quantize_shaped(float value, float *error)
+{
+    value += *error;
+    int16_t q = airspy_quantize_i16(value);
+    float e = value - (float)q;
+    *error = fabsf(e) <= 1.0f ? e : 0.0f;
+    return q;
+}

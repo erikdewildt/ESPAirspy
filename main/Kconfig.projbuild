@@ -44,9 +44,8 @@ config AIRSPY_IQ_BALANCE_FREQ
     depends on !AIRSPY_IQ_BALANCE
     default n
     help
-        Frequency-domain port of the upstream libairspyhf iqbalancer.c: cancels
-        DC, correlates each FFT bin with its image, and adapts the phase and
-        amplitude correction with a perturbed line search. Robust to DC offset
+        Estimates the image from the correlation between mirrored FFT bins,
+        averaged over about 100 seconds, and subtracts it. Robust to DC offset
         and to asymmetric spectra that bias the static whole-signal estimate.
         Runs a few FFT passes per second on the USB core. Disable it if the
         client already applies its own IQ correction.
