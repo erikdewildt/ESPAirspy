@@ -4,7 +4,7 @@
 |---|---|---|
 | Frequency-domain I/Q balancer | [libairspyhf](https://github.com/airspy/airspyhf), `iqbalancer.c` and associated definitions | Airspy BSD-style terms below. The exact revision used for the port is unverified. |
 | Ethernet example component | ESP-IDF Ethernet examples | Unlicense OR CC0-1.0. See [the retained upstream notice](components/ethernet_init/UPSTREAM-LICENSE). |
-| SDK and SDK patches | [ESP-IDF v5.5.4](https://github.com/espressif/esp-idf/tree/v5.5.4) and the PSRAM clock backport from v5.5.6 | ESP-IDF's [distribution notices](https://github.com/espressif/esp-idf/blob/v5.5.4/LICENSE) and per-component files apply. Review enabled components before distributing linked binaries. |
+| SDK and SDK patches | [ESP-IDF v5.5.4](https://github.com/espressif/esp-idf/tree/v5.5.4) with the PSRAM clock backport from v5.5.6 and the project patches in `patches/` | ESP-IDF's [distribution notices](https://github.com/espressif/esp-idf/blob/v5.5.4/LICENSE) and per-component files apply. Review enabled components before distributing linked binaries. |
 | Airspy HF+ firmware | [Airspy](https://airspy.com/airspy-hf-discovery/) | User obtains the receiver image directly from Airspy. This project does not bundle it. |
 | SDROxide harnesses | [SDROxide](https://github.com/dividebysandwich/sdroxide) | Rust files in `tests/` are standalone hardware harnesses for the external client, not linked into the ESP firmware. |
 

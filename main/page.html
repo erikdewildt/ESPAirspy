@@ -645,6 +645,9 @@ canvas {width:100%;height:100%;display:block}
     <div class="panel-b changelog">
       <p class="muted" style="margin:0 0 10px;font-size:13px">Current firmware version: <b id="changelogVersion">—</b></p>
 
+      <h3>0.9.5</h3>
+      <ul><li>Crash dumps are stored again: since 0.9.4 a dump no longer fitted its partition, so a crash left the previous dump in place. A dump now holds internal RAM only.</li></ul>
+
       <h3>0.9.4</h3>
       <ul><li>Guard bands around the I/Q buffer absorb and count stray PSRAM writes that crashed the USB task twice; crash dumps now include internal RAM.</li></ul>
 

@@ -37,5 +37,11 @@ clock_patch="$PWD/patches/esp32p4-psram-core-clock.patch"
 if ! git -C "$IDF_PATH" apply --reverse --check "$clock_patch" 2>/dev/null; then
     git -C "$IDF_PATH" apply "$clock_patch"
 fi
+# Limit the heap part of a core dump to internal RAM and feed the panic
+# watchdog while the dump is written (see CHANGELOG 0.9.5).
+coredump_patch="$PWD/patches/esp-idf-coredump-internal-ram.patch"
+if ! git -C "$IDF_PATH" apply --reverse --check "$coredump_patch" 2>/dev/null; then
+    git -C "$IDF_PATH" apply "$coredump_patch"
+fi
 # Keep the older IDF 5.4 sdkconfig/build directory separate from this target.
 exec idf.py -B "${AIRSPY_BUILD_DIR:-build-p4}" -D "SDKCONFIG=${AIRSPY_SDKCONFIG:-sdkconfig.p4}" build

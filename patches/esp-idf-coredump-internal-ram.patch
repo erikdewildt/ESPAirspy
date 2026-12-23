@@ -1,0 +1,31 @@
+diff --git a/components/espcoredump/src/core_dump_elf.c b/components/espcoredump/src/core_dump_elf.c
+index 5f74e890..3e8524fd 100644
+--- a/components/espcoredump/src/core_dump_elf.c
++++ b/components/espcoredump/src/core_dump_elf.c
+@@ -641,7 +641,9 @@ static int elf_write_core_dump_user_data(core_dump_elf_t *self)
+ 
+ #if CONFIG_ESP_COREDUMP_CAPTURE_DRAM
+     heap_block_data_t user_data = {.self = self, .total_sz = &total_sz, .ret = 1};
+-    heap_caps_walk(MALLOC_CAP_8BIT, esp_core_dump_write_heap_blocks, &user_data);
++    /* ESPAirspy: internal RAM only. With PSRAM in the walk, every used PSRAM
++     * block is added and the dump no longer fits the core dump partition. */
++    heap_caps_walk(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL, esp_core_dump_write_heap_blocks, &user_data);
+     ELF_CHECK_ERR((user_data.ret > 0), user_data.ret, "Heap memory write failed. Returned (%d).", user_data.ret);
+ #endif
+ 
+diff --git a/components/espcoredump/src/core_dump_flash.c b/components/espcoredump/src/core_dump_flash.c
+index e72a23b4..c2201924 100644
+--- a/components/espcoredump/src/core_dump_flash.c
++++ b/components/espcoredump/src/core_dump_flash.c
+@@ -178,6 +178,11 @@ static esp_err_t esp_core_dump_flash_write_data(core_dump_write_data_t* wr_data,
+              * can now be increased. */
+             wr_data->off += COREDUMP_CACHE_SIZE;
+ 
++            /* ESPAirspy: a dump with internal RAM takes thousands of small
++             * flash writes; keep the 10 s panic watchdog from cutting it short. */
++            extern void esp_panic_handler_feed_wdts(void);
++            esp_panic_handler_feed_wdts();
++
+             /* Update checksum with the newly written data on the flash. */
+             esp_core_dump_checksum_update(&wr_data->checksum_ctx, wr_data->cached_data, COREDUMP_CACHE_SIZE);
+ 
