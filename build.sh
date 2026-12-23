@@ -43,5 +43,10 @@ coredump_patch="$PWD/patches/esp-idf-coredump-internal-ram.patch"
 if ! git -C "$IDF_PATH" apply --reverse --check "$coredump_patch" 2>/dev/null; then
     git -C "$IDF_PATH" apply "$coredump_patch"
 fi
+# Keep the USB host's small control objects out of PSRAM (see CHANGELOG 0.9.7).
+usb_patch="$PWD/patches/esp-idf-usb-host-internal-ram.patch"
+if ! git -C "$IDF_PATH" apply --reverse --check "$usb_patch" 2>/dev/null; then
+    git -C "$IDF_PATH" apply "$usb_patch"
+fi
 # Keep the older IDF 5.4 sdkconfig/build directory separate from this target.
 exec idf.py -B "${AIRSPY_BUILD_DIR:-build-p4}" -D "SDKCONFIG=${AIRSPY_SDKCONFIG:-sdkconfig.p4}" build
