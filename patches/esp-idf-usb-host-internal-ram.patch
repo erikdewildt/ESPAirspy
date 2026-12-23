@@ -1,0 +1,155 @@
+diff --git a/components/usb/enum.c b/components/usb/enum.c
+index fc93a38f..e6bcc900 100644
+--- a/components/usb/enum.c
++++ b/components/usb/enum.c
+@@ -1141,7 +1141,7 @@ esp_err_t enum_install(enum_config_t *config, void **client_ret)
+     ENUM_CHECK(config != NULL, ESP_ERR_INVALID_ARG);
+ 
+     esp_err_t ret;
+-    enum_driver_t *enum_drv = heap_caps_calloc(1, sizeof(enum_driver_t), MALLOC_CAP_DEFAULT);
++    enum_driver_t *enum_drv = heap_caps_calloc(1, sizeof(enum_driver_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     ENUM_CHECK(enum_drv, ESP_ERR_NO_MEM);
+ 
+     // Initialize ENUM objects
+diff --git a/components/usb/hub.c b/components/usb/hub.c
+index dccd92ba..c8ed1793 100644
+--- a/components/usb/hub.c
++++ b/components/usb/hub.c
+@@ -153,7 +153,7 @@ static esp_err_t dev_tree_node_new(usb_device_handle_t parent_dev_hdl, uint8_t p
+ {
+     esp_err_t ret;
+     // Allocate memory for a new device tree node
+-    dev_tree_node_t *dev_tree_node = heap_caps_calloc(1, sizeof(dev_tree_node_t), MALLOC_CAP_DEFAULT);
++    dev_tree_node_t *dev_tree_node = heap_caps_calloc(1, sizeof(dev_tree_node_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (dev_tree_node == NULL) {
+         return ESP_ERR_NO_MEM;
+     }
+@@ -525,7 +525,7 @@ esp_err_t hub_install(hub_config_t *hub_config, void **client_ret)
+     esp_err_t ret;
+ 
+     // Allocate Hub driver object
+-    hub_driver_t *hub_driver_obj = heap_caps_calloc(1, sizeof(hub_driver_t), MALLOC_CAP_DEFAULT);
++    hub_driver_t *hub_driver_obj = heap_caps_calloc(1, sizeof(hub_driver_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (hub_driver_obj == NULL) {
+         return ESP_ERR_NO_MEM;
+     }
+diff --git a/components/usb/usb_host.c b/components/usb/usb_host.c
+index 10adaacd..b17c99ea 100644
+--- a/components/usb/usb_host.c
++++ b/components/usb/usb_host.c
+@@ -447,7 +447,7 @@ esp_err_t usb_host_install(const usb_host_config_t *config)
+     HOST_EXIT_CRITICAL();
+ 
+     esp_err_t ret;
+-    host_lib_t *host_lib_obj = heap_caps_calloc(1, sizeof(host_lib_t), MALLOC_CAP_DEFAULT);
++    host_lib_t *host_lib_obj = heap_caps_calloc(1, sizeof(host_lib_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     SemaphoreHandle_t event_sem = xSemaphoreCreateBinary();
+     SemaphoreHandle_t mux_lock = xSemaphoreCreateMutex();
+     if (host_lib_obj == NULL || event_sem == NULL || mux_lock == NULL) {
+@@ -817,7 +817,7 @@ esp_err_t usb_host_client_register(const usb_host_client_config_t *client_config
+ 
+     esp_err_t ret;
+     // Create client object
+-    client_t *client_obj = heap_caps_calloc(1, sizeof(client_t), MALLOC_CAP_DEFAULT);
++    client_t *client_obj = heap_caps_calloc(1, sizeof(client_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     SemaphoreHandle_t event_sem = xSemaphoreCreateBinary();
+     QueueHandle_t event_msg_queue = xQueueCreate(client_config->max_num_event_msg, sizeof(usb_host_client_event_msg_t));
+     if (client_obj == NULL || event_sem == NULL || event_msg_queue == NULL) {
+@@ -1211,7 +1211,7 @@ esp_err_t usb_host_get_config_desc(usb_host_client_handle_t client_hdl, usb_devi
+ 
+     // Allocate memory to store the configuration descriptor
+     const usb_config_desc_t *config_desc_full = (usb_config_desc_t *)(ctrl_transfer->data_buffer + sizeof(usb_setup_packet_t));
+-    usb_config_desc_t *config_desc = heap_caps_malloc(config_desc_full->wTotalLength, MALLOC_CAP_DEFAULT);
++    usb_config_desc_t *config_desc = heap_caps_malloc(config_desc_full->wTotalLength, (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (config_desc == NULL) {
+         ret = ESP_ERR_NO_MEM;
+         goto exit;
+@@ -1245,7 +1245,7 @@ esp_err_t usb_host_free_config_desc(const usb_config_desc_t *config_desc)
+ 
+ static esp_err_t ep_wrapper_alloc(usb_device_handle_t dev_hdl, const usb_ep_desc_t *ep_desc, interface_t *intf_obj, ep_wrapper_t **ep_wrap_ret)
+ {
+-    ep_wrapper_t *ep_wrap = heap_caps_calloc(1, sizeof(ep_wrapper_t), MALLOC_CAP_DEFAULT);
++    ep_wrapper_t *ep_wrap = heap_caps_calloc(1, sizeof(ep_wrapper_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (ep_wrap == NULL) {
+         return ESP_ERR_NO_MEM;
+     }
+@@ -1290,7 +1290,7 @@ static void ep_wrapper_free(usb_device_handle_t dev_hdl, ep_wrapper_t *ep_wrap)
+ 
+ static interface_t *interface_alloc(client_t *client_obj, usb_device_handle_t dev_hdl, const usb_intf_desc_t *intf_desc)
+ {
+-    interface_t *intf_obj = heap_caps_calloc(1, sizeof(interface_t) + (sizeof(ep_wrapper_t *) * intf_desc->bNumEndpoints), MALLOC_CAP_DEFAULT);
++    interface_t *intf_obj = heap_caps_calloc(1, sizeof(interface_t) + (sizeof(ep_wrapper_t *) * intf_desc->bNumEndpoints), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (intf_obj == NULL) {
+         return NULL;
+     }
+diff --git a/components/usb/usb_private.c b/components/usb/usb_private.c
+index 754f0940..f310fbeb 100644
+--- a/components/usb/usb_private.c
++++ b/components/usb/usb_private.c
+@@ -26,7 +26,7 @@
+ 
+ urb_t *urb_alloc(size_t data_buffer_size, int num_isoc_packets)
+ {
+-    urb_t *urb = heap_caps_calloc(1, sizeof(urb_t) + (sizeof(usb_isoc_packet_desc_t) * num_isoc_packets), MALLOC_CAP_DEFAULT);
++    urb_t *urb = heap_caps_calloc(1, sizeof(urb_t) + (sizeof(usb_isoc_packet_desc_t) * num_isoc_packets), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+ 
+ #if !CONFIG_IDF_TARGET_LINUX
+     // Note for developers: We do not use heap_caps_get_allocated_size() because it is broken with HEAP_POISONING=COMPREHENSIVE
+diff --git a/components/usb/usbh.c b/components/usb/usbh.c
+index cb047b42..2b23bcff 100644
+--- a/components/usb/usbh.c
++++ b/components/usb/usbh.c
+@@ -316,7 +316,7 @@ static esp_err_t endpoint_alloc(device_t *dev_obj, const usb_ep_desc_t *ep_desc,
+     endpoint_t *ep_obj;
+     hcd_pipe_handle_t pipe_hdl;
+ 
+-    ep_obj = heap_caps_calloc(1, sizeof(endpoint_t), MALLOC_CAP_DEFAULT);
++    ep_obj = heap_caps_calloc(1, sizeof(endpoint_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (ep_obj == NULL) {
+         return ESP_ERR_NO_MEM;
+     }
+@@ -363,7 +363,7 @@ static void endpoint_free(endpoint_t *ep_obj)
+ 
+ static esp_err_t device_alloc(usbh_dev_params_t *params, device_t **dev_obj_ret)
+ {
+-    device_t *dev_obj = heap_caps_calloc(1, sizeof(device_t), MALLOC_CAP_DEFAULT);
++    device_t *dev_obj = heap_caps_calloc(1, sizeof(device_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (dev_obj == NULL) {
+         return ESP_ERR_NO_MEM;
+     }
+@@ -651,7 +651,7 @@ esp_err_t usbh_install(const usbh_config_t *usbh_config)
+     USBH_EXIT_CRITICAL();
+ 
+     esp_err_t ret;
+-    usbh_t *usbh_obj = heap_caps_calloc(1, sizeof(usbh_t), MALLOC_CAP_DEFAULT);
++    usbh_t *usbh_obj = heap_caps_calloc(1, sizeof(usbh_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     SemaphoreHandle_t mux_lock = xSemaphoreCreateMutex();
+     if (usbh_obj == NULL || mux_lock == NULL) {
+         ret = ESP_ERR_NO_MEM;
+@@ -1255,7 +1255,7 @@ esp_err_t usbh_dev_set_desc(usb_device_handle_t dev_hdl, const usb_device_desc_t
+     usb_device_desc_t *new_desc, *old_desc;
+ 
+     // Allocate and copy new device descriptor
+-    new_desc = heap_caps_malloc(sizeof(usb_device_desc_t), MALLOC_CAP_DEFAULT);
++    new_desc = heap_caps_malloc(sizeof(usb_device_desc_t), (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (new_desc == NULL) {
+         return ESP_ERR_NO_MEM;
+     }
+@@ -1296,7 +1296,7 @@ esp_err_t usbh_dev_set_config_desc(usb_device_handle_t dev_hdl, const usb_config
+     usb_config_desc_t *new_desc, *old_desc;
+ 
+     // Allocate and copy new config descriptor
+-    new_desc = heap_caps_malloc(config_desc_full->wTotalLength, MALLOC_CAP_DEFAULT);
++    new_desc = heap_caps_malloc(config_desc_full->wTotalLength, (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (new_desc == NULL) {
+         return ESP_ERR_NO_MEM;
+     }
+@@ -1338,7 +1338,7 @@ esp_err_t usbh_dev_set_str_desc(usb_device_handle_t dev_hdl, const usb_str_desc_
+     usb_str_desc_t *new_desc, *old_desc;
+ 
+     // Allocate and copy new string descriptor
+-    new_desc = heap_caps_malloc(str_desc->bLength, MALLOC_CAP_DEFAULT);
++    new_desc = heap_caps_malloc(str_desc->bLength, (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+     if (new_desc == NULL) {
+         return ESP_ERR_NO_MEM;
+     }

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-23
+
+### Changed
+- The USB host's client, device, endpoint, interface, transfer and descriptor
+  objects are allocated in internal RAM. ESP-IDF v5.5.4 allocated them with
+  `MALLOC_CAP_DEFAULT`, which placed them in PSRAM here. A core dump from before
+  0.9.4 showed the USB client object there with I/Q-like data where its event
+  queue pointer belongs, which crashed the USB task.
+  `patches/esp-idf-usb-host-internal-ram.patch`, applied by `build.sh`, moves
+  them. This keeps stray PSRAM writes away from these objects; it does not
+  explain where such writes come from.
+
 ## [0.9.6] - 2026-12-23
 
 ### Added
