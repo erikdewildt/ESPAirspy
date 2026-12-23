@@ -593,9 +593,10 @@ static esp_err_t settings_post(httpd_req_t *req)
     }
 
     airspy_set_dsp_options(s.dc_block != 0, s.iq_balance != 0);
-    airspy_request_gain(s.gain);
-    airspy_request_lna(s.lna);
-    airspy_request_agc_threshold(s.agc_threshold);
+    /* Only what changed: the client may have set its own gain meanwhile. */
+    if (s.gain != before.gain) airspy_request_gain(s.gain);
+    if (s.lna != before.lna) airspy_request_lna(s.lna);
+    if (s.agc_threshold != before.agc_threshold) airspy_request_agc_threshold(s.agc_threshold);
     spy_server_set_uint8(s.iq_uint8 != 0); /* next client picks it up */
 
     bool restart = before.net_mode != s.net_mode || before.ip != s.ip || before.netmask != s.netmask ||

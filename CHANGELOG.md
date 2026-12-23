@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   of internal RAM. The correction rounds with error feedback, like the DC
   blocker.
 
+### Fixed
+- Saving settings no longer resets a gain that the connected client chose, unless
+  the receiver settings themselves were changed.
+
 ## [0.9.6] - 2026-12-23
 
 ### Added
