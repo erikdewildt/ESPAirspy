@@ -71,6 +71,7 @@ const context = vm.createContext({
     let data, ok = true;
     if (path === '/api/status') data = {...status};
     else if (path.startsWith('/api/history?')) { data = {samples:[]}; ok = !historyFailed; }
+    else if (path === '/api/restarts') data = {total:7,restarts:[{ended:1798006680,uptime_s:3276,reset_reason:'panic',note:'stream on'},{ended:0,uptime_s:0,reset_reason:'power-on',note:''}]};
     else if (path === '/api/spectrum-stats') ok = false;
     else if (path === '/api/diagnostics') data = {debug: options?.body === '1'};
     else if (path === '/api/settings' && options.method === 'POST') data = {saved:true,restart_required:true};
@@ -104,6 +105,9 @@ assert.match(get('historyNote').textContent, /History unavailable/);
 assert.equal(get('connection').textContent, 'Connected');
 
 open('system');
+await setImmediate();
+assert.match(get('restartNote').textContent, /^7 boots/);
+assert.match(get('restartList').textContent, /^23\/12\/2026, 07:18:00\s+3276 s\s+panic\s+stream on\ntime unknown/);
 await get('copyDiagnostics').onclick();
 assert.equal(JSON.parse(copied).version, '0.4.0');
 assert(!copied.includes('192.0.2.80') && !copied.includes('secret fixture'));

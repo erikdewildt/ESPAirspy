@@ -16,6 +16,7 @@
 #include "diagnostics.h"
 #include "ntp.h"
 #include "bootinfo.h"
+#include "restart_log.h"
 #include "esp_timer.h"
 #include "airspy.h"
 #include "settings.h"
@@ -94,6 +95,10 @@ void app_main(void)
     boot_step("metrics");
     ESP_ERROR_CHECK(esp_register_shutdown_handler(save_history_before_restart));
     if(!diagnostics_start()) { ESP_LOGE(TAG,"Diagnostic serial task failed"); bootinfo_set_reason("diagnostic task failed"); esp_restart(); }
+    /* Before the web server starts: it reads the log without a lock. */
+    esp_err_t log_error=restart_log_add(bootinfo_reset_name(),bootinfo_previous_reason(),bootinfo_previous_uptime(),bootinfo_previous_epoch());
+    if(log_error!=ESP_OK)ESP_LOGW(TAG,"Restart log: %s",esp_err_to_name(log_error));
+    diagnostics_event(false,"Boot after %s reset; previous run %" PRIu32 " s, last step: %s",bootinfo_reset_name(),bootinfo_previous_uptime(),bootinfo_previous_reason());
     ESP_ERROR_CHECK(web_start(handles[0]));
     boot_step("web");
     usb_ready = xSemaphoreCreateBinary();

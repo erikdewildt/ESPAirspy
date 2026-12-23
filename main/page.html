@@ -442,6 +442,13 @@ canvas {width:100%;height:100%;display:block}
     </div></div>
   </section>
   <section class="panel">
+    <div class="panel-h"><h2>Restarts</h2><span class="muted">newest first</span></div>
+    <div class="panel-b">
+      <p class="muted" id="restartNote" style="margin:0 0 12px">—</p>
+      <pre id="restartList" tabindex="0" aria-label="Restart history"></pre>
+    </div>
+  </section>
+  <section class="panel">
     <div class="panel-h"><h2>Core dump</h2><span class="muted">from the last crash</span></div>
     <div class="panel-b">
       <p class="muted" id="coredumpNote" style="margin:0 0 12px">No core dump stored.</p>
@@ -644,6 +651,10 @@ canvas {width:100%;height:100%;display:block}
     <div class="panel-h"><h2>Release notes</h2><span class="muted">semantic versioning</span></div>
     <div class="panel-b changelog">
       <p class="muted" style="margin:0 0 10px;font-size:13px">Current firmware version: <b id="changelogVersion">—</b></p>
+
+      <h3>0.9.6</h3>
+      <ul><li>The processor runs at 360 MHz instead of 400 MHz, the highest speed Espressif supports on this chip revision.</li>
+      <li>The System page keeps a history of the last 24 restarts with time, duration, cause and last step.</li></ul>
 
       <h3>0.9.5</h3>
       <ul><li>Crash dumps are stored again: since 0.9.4 a dump no longer fitted its partition, so a crash left the previous dump in place. A dump now holds internal RAM only.</li></ul>
@@ -1175,6 +1186,16 @@ async function refreshSpectrum() {
   } catch { el('spectrumStats').hidden = true; }
 }
 
+async function loadRestarts() {
+  try {
+    const r = await readApi('/api/restarts');
+    el('restartNote').textContent = r.total + ' boots recorded. Each line shows when the run before a boot was last seen (to 5 s), how long it lasted, the reset cause and the last recorded step.';
+    el('restartList').textContent = r.restarts.map(e =>
+      (e.ended ? new Date(e.ended * 1000).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', hour12: false }) : 'time unknown').padEnd(22) +
+      (e.uptime_s ? e.uptime_s + ' s' : '—').padEnd(12) + e.reset_reason.padEnd(20) + e.note).join('\n');
+  } catch (e) { el('restartNote').textContent = 'Restart history unavailable: ' + e.message; }
+}
+
 let settingsNetMode = 0;
 async function loadSettings() {
   try {
@@ -1323,6 +1344,7 @@ document.querySelectorAll('[data-panel]').forEach(b => b.onclick = () => {
   el('panel-' + activeView).querySelector('h1').focus();
   if (activeView === 'statistics') { graph(); void poll(); }
   if (b.dataset.panel === 'settings') loadSettings();
+  if (b.dataset.panel === 'system') loadRestarts();
 });
 
 document.querySelectorAll('[data-range]').forEach(b => b.onclick = () => {

@@ -1,5 +1,7 @@
 #include "metrics.h"
 #include "airspy.h"
+#include "bootinfo.h"
+#include "ntp.h"
 #include "history_store.h"
 #include "spy_server.h"
 #include <time.h>
@@ -80,6 +82,7 @@ static void sample_task(void *arg)
     TickType_t wake=xTaskGetTickCount();
     for(;;) {
         vTaskDelayUntil(&wake,pdMS_TO_TICKS(5000));
+        bootinfo_alive((uint32_t)(esp_timer_get_time()/1000000),ntp_epoch());
         airspy_iq_ring_guard_check();
         int64_t now=esp_timer_get_time();uint64_t idle_delta=0,core_idle[portNUM_PROCESSORS];
         for(unsigned i=0;i<portNUM_PROCESSORS;i++) { uint32_t cur=ulTaskGetIdleRunTimeCounterForCore(i);core_idle[i]=(uint32_t)(cur-prev_idle[i]);idle_delta+=core_idle[i];prev_idle[i]=cur; }

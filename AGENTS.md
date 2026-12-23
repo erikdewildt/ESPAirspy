@@ -67,8 +67,9 @@ DSP or protocol changes. See `docs/performance.md` for physical tests.
 ## Hardware reference
 
 - Board: M5Stack Unit PoE-P4 (U213), ESP32-P4 v1.3, 16 MiB flash, 32 MiB PSRAM.
-- Pre-v3 silicon runs at 400 MHz only with `patches/esp32p4-400mhz-pre-v3.patch`
-  (applied by `build.sh`).
+- The CPU runs at 360 MHz, the highest speed ESP-IDF supports on pre-v3 silicon.
+  400 MHz is experimental there and also needs
+  `patches/esp32p4-400mhz-pre-v3.patch` (still applied by `build.sh`).
 - Airspy HF+ Discovery: USB VID:PID `03eb:800c`.
 
 ## Never commit
