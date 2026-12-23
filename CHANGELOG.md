@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-23
+
+### Fixed
+- Core dumps are stored again. 0.9.4 enabled `CONFIG_ESP_COREDUMP_CAPTURE_DRAM`
+  to include internal RAM, but in ESP-IDF v5.5.4 that option also adds every
+  used heap block in PSRAM. The I/Q ring with its guards is over 4 MiB, the
+  `coredump` partition is 1 MiB, so the write was refused and the previous
+  dump stayed in flash: a device that panicked on 0.9.4 still offered a dump
+  from 0.9.3. `patches/esp-idf-coredump-internal-ram.patch`, applied by
+  `build.sh`, limits the heap part of a dump to internal RAM and feeds the
+  panic watchdog while the dump is written, because a dump of several hundred
+  KiB is written in 32-byte flash writes and the panic watchdog allows 10 s.
+  Task stacks in PSRAM are still included; other PSRAM contents, such as the
+  I/Q ring, are not.
+
 ## [0.9.4] - 2026-12-04
 
 ### Added

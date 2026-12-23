@@ -96,7 +96,11 @@ every serial log line.
 
 A panic writes a core dump to the `coredump` partition (1 MiB at the end of the
 flash). The System page shows how much is stored, offers a download and can
-clear it; the same is available without the browser:
+clear it; the same is available without the browser. A dump holds the task
+stacks and internal RAM (.bss, .data and the internal heap); PSRAM contents
+such as the I/Q ring are left out, because they do not fit the partition. A
+crash that cannot store its dump leaves the previous one in place, so check
+the log lines inside a dump against the time of the crash:
 
 - `GET /api/coredump` returns the ELF image (`404` when nothing is stored).
   The flash header is stripped, so the file opens directly in a tool.
