@@ -92,6 +92,16 @@ low-priority task. The queue is bounded; serial messages can be dropped if the
 console is too slow. These are selected application events, not a mirror of
 every serial log line.
 
+## Restart history
+
+The System page lists the last 24 restarts, newest first, and
+`GET /api/restarts` returns them as JSON with the total number of boots. Each
+entry describes the run before that boot: when it was last seen alive (a 5 s
+heartbeat in RTC memory), how long it lasted, the reset cause reported by the
+chip and the last step the firmware recorded. The list is kept in NVS. After a
+power cycle the time, duration and step are unknown. `watchdog` means a hardware
+watchdog reset the chip without a panic, so there is no core dump for it.
+
 ## Core dump
 
 A panic writes a core dump to the `coredump` partition (1 MiB at the end of the

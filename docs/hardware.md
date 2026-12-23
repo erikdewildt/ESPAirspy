@@ -33,7 +33,7 @@ flowchart TD
 | PHY reset | GPIO51 |
 | PHY address | 1 |
 
-The P4 supports High-Speed USB Host and the reference setup enumerated the Airspy at High Speed. The default input needs 3.072 MB/s of payload, above the 12 Mbit/s Full-Speed signaling rate. A charge-only cable, a Full-Speed link or a different board routing can therefore prevent streaming. The default SDK profile does not enable USB hubs. The 400 MHz clock and PSRAM initialization on this pre-v3 board require the SDK patches applied by the build wrapper.
+The P4 supports High-Speed USB Host and the reference setup enumerated the Airspy at High Speed. The default input needs 3.072 MB/s of payload, above the 12 Mbit/s Full-Speed signaling rate. A charge-only cable, a Full-Speed link or a different board routing can therefore prevent streaming. The default SDK profile does not enable USB hubs. The CPU runs at 360 MHz, the highest speed ESP-IDF supports on this pre-v3 board; 400 MHz is an experimental option that needs chips qualified by Espressif. PSRAM initialization requires the SDK patches applied by the build wrapper.
 
 PoE conversion, nearby switching supplies, USB/Ethernet cables and CPU or memory clocks can couple noise into a nearby antenna or feedline. Start with an antenna-versus-termination comparison and change one variable at a time. No source-specific spur measurements are claimed here. See [Performance](performance.md).
 

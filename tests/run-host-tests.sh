@@ -19,6 +19,7 @@ done
 run diagnostics -DDIAGNOSTICS_HOST_TEST -Itests/spy_server_fake main/diagnostics.c
 run dc_block main/dc_block.c main/iq_balance.c
 run history_store -Itests/nvs_fake main/history_store.c
+run restart_log -Itests/nvs_fake main/restart_log.c
 run settings -Itests/nvs_fake main/settings.c
 run iq_vfo main/iq_mixer.c main/iq_decimator.c
 run spy_spectrum main/spy_spectrum.c main/iq_mixer.c main/iq_decimator.c main/spy_fft.c

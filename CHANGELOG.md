@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-23
+
+### Added
+- Restart history: the last 24 restarts are kept in NVS with the time and
+  duration of the run that ended, the reset cause and the last recorded step.
+  Shown on the System page and in `GET /api/restarts`; the diagnostics log
+  starts with a line about the previous run. The in-memory log starts empty
+  after a reset, and a hardware watchdog reset leaves no core dump, so such
+  restarts left no trace.
+
+### Changed
+- The CPU runs at 360 MHz instead of 400 MHz. ESP-IDF marks 400 MHz on pre-v3
+  silicon as experimental, for chips qualified by Espressif only, and warns of
+  instability on others. This is a test of one suspected cause of the crashes
+  and watchdog resets seen on 0.9.3 to 0.9.5; the cause is not proven.
+
 ## [0.9.5] - 2026-12-23
 
 ### Fixed
