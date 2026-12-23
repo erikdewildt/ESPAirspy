@@ -11,17 +11,6 @@ void dc_block_init(dc_block_t *d)
     d->e_q = d->e_i = 0.0f;
 }
 
-/* Round with error feedback; a clipped sample does not carry its error. */
-static inline int16_t shaped(float v, float *e)
-{
-    v += *e;
-    int16_t q = airspy_quantize_i16(v);
-    float err = v - (float)q;
-    *e = fabsf(err) <= 1.0f ? err : 0.0f;
-    return q;
-}
-
-
 void dc_block_process(dc_block_t *d, int16_t *samples, size_t complex_count)
 {
     float x1q = d->x1_q, x1i = d->x1_i;
@@ -34,8 +23,8 @@ void dc_block_process(dc_block_t *d, int16_t *samples, size_t complex_count)
         float yi = in - x1i + DC_BLOCK_POLE * y1i;
         x1q = q; x1i = in;
         y1q = yq; y1i = yi;
-        samples[2 * i] = shaped(yq, &eq);
-        samples[2 * i + 1] = shaped(yi, &ei);
+        samples[2 * i] = airspy_quantize_shaped(yq, &eq);
+        samples[2 * i + 1] = airspy_quantize_shaped(yi, &ei);
     }
     d->x1_q = x1q; d->x1_i = x1i;
     d->y1_q = y1q; d->y1_i = y1i;

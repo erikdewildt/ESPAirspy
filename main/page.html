@@ -381,6 +381,7 @@ canvas {width:100%;height:100%;display:block}
       <div class="kv"><span>Receiver gain</span><b id="receiverGain">—</b></div>
       <div class="kv"><span>Oscillator frequency</span><b id="loFrequency">—</b></div>
       <div class="kv"><span>Factory calibration</span><b id="calibration">—</b></div>
+      <div class="kv"><span>Receiver image, corrected</span><b id="iqImage">—</b></div>
     </div></div>
   </section>
 
@@ -565,7 +566,7 @@ canvas {width:100%;height:100%;display:block}
     <div class="panel-h"><h2>Experiments</h2><span class="muted">applied immediately</span></div>
     <div class="panel-b">
       <label class="switch"><input type="checkbox" id="setDc"><span>DC blocker <small>· removes the LO-leak spike 5 kHz above center</small></span></label>
-      <label class="switch"><input type="checkbox" id="setIq"><span>IQ balancer <small>· image rejection</small></span></label>
+      <label class="switch"><input type="checkbox" id="setIq"><span>IQ balancer <small>· removes weak mirror images around the oscillator; takes up to a minute to settle</small></span></label>
       <p class="muted" id="expNote" style="margin:12px 0 0">Only available if that stage is compiled into this firmware. Changes are applied immediately, without a restart.</p>
     </div>
   </section>
@@ -651,6 +652,10 @@ canvas {width:100%;height:100%;display:block}
     <div class="panel-h"><h2>Release notes</h2><span class="muted">semantic versioning</span></div>
     <div class="panel-b changelog">
       <p class="muted" style="margin:0 0 10px;font-size:13px">Current firmware version: <b id="changelogVersion">—</b></p>
+
+      <h3>0.10.0</h3>
+      <ul><li>New image correction (Settings, Experiments, IQ balancer): removes the weak mirror image that strong signals leave on the other side of the oscillator. Off by default until it is tested on the receiver.</li>
+      <li>Saving settings no longer resets a gain that the connected client chose.</li></ul>
 
       <h3>0.9.6</h3>
       <ul><li>The processor runs at 360 MHz instead of 400 MHz, the highest speed Espressif supports on this chip revision.</li>
@@ -976,6 +981,7 @@ function renderStatus(s) {
   el('frequency').textContent = s.frequency ? (s.frequency / 1000000).toFixed(6) + ' MHz' : '—';
   el('iqFrequency').textContent = s.iq_frequency ? (s.iq_frequency / 1000000).toFixed(6) + ' MHz' : 'No client';
   el('receiverGain').textContent = gainLabel(s.receiver_gain);
+  el('iqImage').textContent = Number.isFinite(s.iq_image_db) ? s.iq_image_db.toFixed(1) + ' dB' : 'Correction off';
   el('loFrequency').textContent = s.lo_frequency ? (s.lo_frequency / 1000000).toFixed(6) + ' MHz' : '—';
   el('calibration').textContent = s.calibration_valid ? s.calibration_ppb + ' ppb' : 'Unavailable';
   el('usbCompletions').textContent = s.usb_completions.toLocaleString('en-US');

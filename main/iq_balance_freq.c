@@ -1,87 +1,40 @@
-/* Frequency-domain adaptive IQ-imbalance (image-rejection) correction.
+/* Adaptive I/Q-imbalance (image-rejection) correction; see iq_balance_freq.h.
  *
- * Derived from the BSD-3-Clause-style libairspyhf iqbalancer.c:
+ * The FFT routine is derived from the BSD-3-Clause-style libairspyhf
+ * iqbalancer.c:
  *   Copyright (c) 2016-2023, Youssef Touil <youssef@airspy.com>
  *   Copyright (c) 2018, Leif Asbrink <leif@sm5bsz.com>
- * Adapted for the ESP32-P4: FFTBins reduced to 512, estimation throttled to a
- * few passes per second (the imbalance is quasi-static), and all working
- * buffers owned by the caller instead of heap-allocated.
  */
 #include "iq_balance_freq.h"
 #include "airspy_signal.h"
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 #ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #endif
 
 #define PI 3.14159265358979f
-#define EPSILON 0.01f
-
-/* ---- constants (upstream iqbalancer.h, scaled for FFTBins = 512) ---- */
-#define BOOST_FACTOR 100000.0f
-#define BINS_TO_OPTIMIZE (IQ_BAL_FREQ_FFT_BINS / 25)   /* 20 */
-#define EDGE_BINS_TO_SKIP (IQ_BAL_FREQ_FFT_BINS / 22)  /* 23 */
-#define CENTER_BINS_TO_SKIP 2
-#define MAX_LOOKBACK 4
-#define PHASE_STEP 1e-2f
-#define AMPLITUDE_STEP 1e-2f
-#define MAX_MU 50.0f
-#define MIN_DELTA_MU 0.1f
-#define DC_TIME_CONST 1e-4f
-#define MINIMUM_POWER 0.01f
-#define POWER_THRESHOLD 0.5f
-#define BUFFERS_TO_SKIP_ON_RESET 2
-#define MAX_POWER_DECAY 0.98f
-#define MAX_POWER_RATIO 0.8f
-#define BOOST_WINDOW_NORM (MAX_POWER_RATIO / 95.0f)
-
-/* Embedded CPU adaptation: fewer FFTs per estimate and a lower estimate rate. */
-#define FFT_INTEGRATION 2
-#define FFT_OVERLAP 1
-#define CORRELATION_INTEGRATION 2
-#define WORKING_LEN (IQ_BAL_FREQ_FFT_BINS * (1 + FFT_INTEGRATION / FFT_OVERLAP)) /* 1536 */
-
-/* Working-buffer fills between estimation passes (~500 fills/s at 768 kS/s,
- * so this yields ~16 estimates/s and keeps the added core load to a few %). */
-#define EST_INTERVAL 32u
-
-/* Upstream starting correction values for the HF+ zero-IF front end. */
-#define INITIAL_PHASE 0.00006f
-#define INITIAL_AMPLITUDE (-0.0045f)
-
-/* int16 full-scale, to convert raw counts to the upstream [-1,1) float domain. */
-#define I16_SCALE (1.0f / 32768.0f)
-
-static float fft_window[IQ_BAL_FREQ_FFT_BINS];
-static float boost_window[IQ_BAL_FREQ_FFT_BINS];
-static int library_initialized = 0;
-
-static void init_library(void)
-{
-    if (library_initialized) return;
-    const int length = (int)IQ_BAL_FREQ_FFT_BINS - 1;
-    for (int i = 0; i <= length; i++) {
-        fft_window[i] = (float)(
-            +0.35875
-            - 0.48829 * cos(2.0 * PI * i / length)
-            + 0.14128 * cos(4.0 * PI * i / length)
-            - 0.01168 * cos(6.0 * PI * i / length));
-        float x = i * 2.0f / (float)BINS_TO_OPTIMIZE;
-        boost_window[i] = (float)(1.0 / BOOST_FACTOR + 1.0 / exp((double)(x * x)));
-    }
-    library_initialized = 1;
-}
-
-static void window(iq_balance_freq_complex_t *buffer, int length)
-{
-    for (int i = 0; i < length; i++) {
-        buffer[i].re *= fft_window[i];
-        buffer[i].im *= fft_window[i];
-    }
-}
+#define N IQ_BAL_FREQ_FFT_BINS
+/* Bins near the LO are skipped: they hold the DC leak, and a station whose
+ * carrier sits on the LO has sidebands that look like an image. 7 kHz. */
+#define CENTER_SKIP 5
+/* Bins in the anti-alias filter slope at both edges are skipped. */
+#define EDGE_SKIP 23
+/* One frame per 24 ms. The averages forget over FORGET frames (about 100 s),
+ * because the imbalance only drifts slowly. */
+#define FRAME_INTERVAL 18432u
+#define FORGET 4096.f
+#define SOLVE_FRAMES 32
+/* The HF+ default from libairspyhf, weighted as if it were known to 0.003.
+ * Without enough signal the correction stays close to it. */
+#define PRIOR_RE 0.0045f
+#define PRIOR_WEIGHT (1.f/(.003f*.003f))
+/* Limits how much one strong station counts, so that several contribute. */
+#define MAX_WEIGHT 1e4f
+/* Larger estimates are not physical for this receiver and are rejected. */
+#define MAX_IMAGE .05f
 
 /* In-place radix-2 DIT FFT with a final half-swap (FFT-shifted output). */
 static void fft(iq_balance_freq_complex_t *buffer, int length)
@@ -128,296 +81,139 @@ static void fft(iq_balance_freq_complex_t *buffer, int length)
     }
 }
 
-static iq_balance_freq_complex_t mul(iq_balance_freq_complex_t a, const iq_balance_freq_complex_t *b)
+void iq_balance_freq_init(iq_balance_freq_t *b,iq_balance_freq_work_t *work)
 {
-    iq_balance_freq_complex_t r;
-    r.re = a.re * b->re - a.im * b->im;
-    r.im = a.im * b->re + a.re * b->im;
-    return r;
-}
-
-/* Apply a perturbed (phase, amplitude) correction in place; when
- * skip_power_calculation is false, return the pre-correction power sum. */
-static float adjust_benchmark(float phase, float amplitude, iq_balance_freq_complex_t *iq, int skip_power_calculation)
-{
-    float sum = 0.0f;
-    for (unsigned i = 0; i < IQ_BAL_FREQ_FFT_BINS; i++) {
-        float re = iq[i].re, im = iq[i].im;
-        iq[i].re += phase * im;
-        iq[i].im += phase * re;
-        iq[i].re *= 1.0f + amplitude;
-        iq[i].im *= 1.0f - amplitude;
-        if (!skip_power_calculation) sum += re * re + im * im;
+    memset(b,0,sizeof(*b));memset(work,0,sizeof(*work));
+    b->work=work;
+    b->re=b->last_re=PRIOR_RE;
+    for(unsigned i=0;i<N;i++) {
+        float x=2.f*PI*(float)i/(float)(N-1);
+        work->window[i]=.35875f-.48829f*cosf(x)+.14128f*cosf(2.f*x)-.01168f*cosf(3.f*x);
     }
-    return sum;
-}
-
-/* Correlate each FFT bin with its image to accumulate the imbalance estimate. */
-static int compute_corr(iq_balance_freq_t *b, const iq_balance_freq_complex_t *iq,
-                        iq_balance_freq_complex_t *ccorr, int length, int step)
-{
-    int count = 0;
-    float phase = b->phase + step * PHASE_STEP;
-    float amplitude = b->amplitude + step * AMPLITUDE_STEP;
-
-    for (int n = 0, m = 0; n <= length - (int)IQ_BAL_FREQ_FFT_BINS && m < FFT_INTEGRATION;
-         n += (int)IQ_BAL_FREQ_FFT_BINS / FFT_OVERLAP, m++) {
-        memcpy(b->scratch, iq + n, IQ_BAL_FREQ_FFT_BINS * sizeof(iq_balance_freq_complex_t));
-        float power = adjust_benchmark(phase, amplitude, b->scratch, step);
-        if (step == 0) {
-            if (power > MINIMUM_POWER) {
-                b->power_flag[m] = 1;
-                b->integrated_total_power += power;
-            } else {
-                b->power_flag[m] = 0;
-            }
-        }
-        if (b->power_flag[m] == 1) {
-            count++;
-            window(b->scratch, (int)IQ_BAL_FREQ_FFT_BINS);
-            fft(b->scratch, (int)IQ_BAL_FREQ_FFT_BINS);
-            for (unsigned i = EDGE_BINS_TO_SKIP, j = IQ_BAL_FREQ_FFT_BINS - EDGE_BINS_TO_SKIP;
-                 i <= IQ_BAL_FREQ_FFT_BINS - EDGE_BINS_TO_SKIP; i++, j--) {
-                iq_balance_freq_complex_t cc = mul(b->scratch[i], &b->scratch[j]);
-                ccorr[i].re += cc.re; ccorr[i].im += cc.im;
-                ccorr[j].re = ccorr[i].re; ccorr[j].im = ccorr[i].im;
-            }
-            if (step == 0) {
-                for (unsigned i = EDGE_BINS_TO_SKIP; i <= IQ_BAL_FREQ_FFT_BINS - EDGE_BINS_TO_SKIP; i++) {
-                    float p = b->scratch[i].re * b->scratch[i].re + b->scratch[i].im * b->scratch[i].im;
-                    b->boost[i] += p;
-                    if (b->optimal_bin == (int)IQ_BAL_FREQ_FFT_BINS / 2) {
-                        b->integrated_image_power += p;
-                    } else {
-                        int idx = abs((int)IQ_BAL_FREQ_FFT_BINS - (int)i - b->optimal_bin);
-                        b->integrated_image_power += p * boost_window[idx];
-                    }
-                }
-            }
-        }
-    }
-    return count;
-}
-
-static iq_balance_freq_complex_t utility(iq_balance_freq_t *b, const iq_balance_freq_complex_t *ccorr)
-{
-    iq_balance_freq_complex_t acc = { 0, 0 };
-    float invskip = 1.0f / (float)EDGE_BINS_TO_SKIP;
-    for (unsigned i = EDGE_BINS_TO_SKIP, j = IQ_BAL_FREQ_FFT_BINS - EDGE_BINS_TO_SKIP;
-         i <= IQ_BAL_FREQ_FFT_BINS - EDGE_BINS_TO_SKIP; i++, j--) {
-        int distance = abs((int)i - (int)IQ_BAL_FREQ_FFT_BINS / 2);
-        if (distance > CENTER_BINS_TO_SKIP) {
-            float weight = (distance > (int)EDGE_BINS_TO_SKIP) ? 1.0f : (distance * invskip);
-            if (b->optimal_bin != (int)IQ_BAL_FREQ_FFT_BINS / 2)
-                weight *= boost_window[abs(b->optimal_bin - (int)i)];
-            weight *= b->boost[j] / (b->boost[i] + EPSILON);
-            acc.re += ccorr[i].re * weight;
-            acc.im += ccorr[i].im * weight;
-        }
-    }
-    return acc;
-}
-
-static void estimate_imbalance(iq_balance_freq_t *b, const iq_balance_freq_complex_t *iq, int length)
-{
-    float amplitude, phase, mu;
-    iq_balance_freq_complex_t a, c;
-
-    if (b->reset_flag) {
-        b->reset_flag = 0;
-        b->no_of_avg = -BUFFERS_TO_SKIP_ON_RESET;
-        b->maximum_image_power = 0.0f;
-    }
-    if (b->no_of_avg < 0) { b->no_of_avg++; return; }
-    else if (b->no_of_avg == 0) {
-        b->integrated_image_power = 0.0f;
-        b->integrated_total_power = 0.0f;
-        memset(b->boost, 0, IQ_BAL_FREQ_FFT_BINS * sizeof(float));
-        memset(b->corr, 0, IQ_BAL_FREQ_FFT_BINS * sizeof(iq_balance_freq_complex_t));
-        memset(b->corr_plus, 0, IQ_BAL_FREQ_FFT_BINS * sizeof(iq_balance_freq_complex_t));
-    }
-
-    b->maximum_image_power *= MAX_POWER_DECAY;
-
-    int i = compute_corr(b, iq, b->corr, length, 0);
-    if (i == 0) return;
-
-    b->no_of_avg += i;
-    compute_corr(b, iq, b->corr_plus, length, 1);
-
-    if (b->no_of_avg <= CORRELATION_INTEGRATION * FFT_INTEGRATION) return;
-    b->no_of_avg = 0;
-
-    if (b->optimal_bin == (int)IQ_BAL_FREQ_FFT_BINS / 2) {
-        if (b->integrated_total_power < b->maximum_image_power) return;
-        b->maximum_image_power = b->integrated_total_power;
-    } else {
-        if (b->integrated_image_power - b->integrated_total_power * BOOST_WINDOW_NORM <
-            b->maximum_image_power * POWER_THRESHOLD) return;
-        b->maximum_image_power = b->integrated_image_power - b->integrated_total_power * BOOST_WINDOW_NORM;
-    }
-
-    a = utility(b, b->corr);
-    c = utility(b, b->corr_plus);
-
-    mu = a.im - c.im;
-    if (fabsf(mu) > MIN_DELTA_MU) {
-        mu = a.im / mu;
-        if (mu < -MAX_MU) mu = -MAX_MU;
-        else if (mu > MAX_MU) mu = MAX_MU;
-    } else {
-        mu = 0.0f;
-    }
-    phase = b->phase + PHASE_STEP * mu;
-
-    mu = a.re - c.re;
-    if (fabsf(mu) > MIN_DELTA_MU) {
-        mu = a.re / mu;
-        if (mu < -MAX_MU) mu = -MAX_MU;
-        else if (mu > MAX_MU) mu = MAX_MU;
-    } else {
-        mu = 0.0f;
-    }
-    amplitude = b->amplitude + AMPLITUDE_STEP * mu;
-
-    if (b->no_of_raw < MAX_LOOKBACK) b->no_of_raw++;
-    b->raw_amplitudes[b->raw_ptr] = amplitude;
-    b->raw_phases[b->raw_ptr] = phase;
-    int idx = b->raw_ptr;
-    for (int j = 0; j < b->no_of_raw - 1; j++) {
-        idx = (idx + MAX_LOOKBACK - 1) & (MAX_LOOKBACK - 1);
-        phase += b->raw_phases[idx];
-        amplitude += b->raw_amplitudes[idx];
-    }
-    phase /= b->no_of_raw;
-    amplitude /= b->no_of_raw;
-    b->raw_ptr = (b->raw_ptr + 1) & (MAX_LOOKBACK - 1);
-
-    b->phase = phase;
-    b->amplitude = amplitude;
-}
-
-void iq_balance_freq_init(iq_balance_freq_t *b)
-{
-    init_library();
-    memset(b, 0, sizeof(*b));
-    b->phase = INITIAL_PHASE;
-    b->last_phase = INITIAL_PHASE;
-    b->amplitude = INITIAL_AMPLITUDE;
-    b->last_amplitude = INITIAL_AMPLITUDE;
-    b->optimal_bin = (int)IQ_BAL_FREQ_FFT_BINS / 2;
-    b->reset_flag = 1;
 }
 
 void iq_balance_freq_reset(iq_balance_freq_t *b)
 {
-    b->working_buffer_pos = 0;
-    b->fills_since_estimate = 0;
-    b->iavg = b->qavg = 0.0f;
-    b->last_phase = INITIAL_PHASE;
-    b->last_amplitude = INITIAL_AMPLITUDE;
-    atomic_store(&b->reset_pending, true);
+    b->wait=0;b->fill=0;b->err_q=b->err_i=0.f;
+}
+
+/* For a small image z'=z+k*conj(z), E[Z'(f)Z'(-f)] = k*(P(f)+P(-f)). Combine
+ * all bin pairs, each weighted by the inverse variance P(f)P(-f). A pair with
+ * a signal on one side only is therefore the most informative. */
+static void solve(iq_balance_freq_t *b)
+{
+    iq_balance_freq_work_t *w=b->work;
+    float weight=PRIOR_WEIGHT,re=PRIOR_RE*PRIOR_WEIGHT,im=0.f;
+    for(unsigned d=CENTER_SKIP;d<N/2-EDGE_SKIP;d++) {
+        float p=w->power[N/2+d],m=w->power[N/2-d],sum=p+m;
+        if(!(p>0.f && m>0.f))continue;
+        float ratio=sum/p*(sum/m),scale=ratio>MAX_WEIGHT?MAX_WEIGHT/ratio:1.f;
+        float information=scale*ratio*w->frames;
+        re+=information*(w->corr[d].re/sum);im+=information*(w->corr[d].im/sum);
+        weight+=information;
+    }
+    re/=weight;im/=weight;
+    /* Also false for NaN: start again instead of applying nonsense. */
+    if(!(re*re+im*im<MAX_IMAGE*MAX_IMAGE)) {
+        memset(w->power,0,sizeof(w->power));memset(w->corr,0,sizeof(w->corr));w->frames=0.f;
+        return;
+    }
+    b->re=re;b->im=im;
 }
 
 void iq_balance_freq_estimate(iq_balance_freq_t *b)
 {
-    estimate_imbalance(b, b->working_buffer, (int)WORKING_LEN);
+    iq_balance_freq_work_t *w=b->work;
+    iq_balance_freq_complex_t *z=w->frame;
+    for(unsigned i=0;i<N;i++) { z[i].re*=w->window[i];z[i].im*=w->window[i]; }
+    fft(z,(int)N);
+    const float keep=1.f-1.f/FORGET;
+    for(unsigned d=CENTER_SKIP;d<N/2-EDGE_SKIP;d++) {
+        const iq_balance_freq_complex_t p=z[N/2+d],m=z[N/2-d];
+        float *pp=&w->power[N/2+d],*pm=&w->power[N/2-d];
+        *pp=*pp*keep+p.re*p.re+p.im*p.im;
+        *pm=*pm*keep+m.re*m.re+m.im*m.im;
+        w->corr[d].re=w->corr[d].re*keep+p.re*m.re-p.im*m.im;
+        w->corr[d].im=w->corr[d].im*keep+p.re*m.im+p.im*m.re;
+    }
+    w->frames=w->frames*keep+1.f;
+    if(++w->since_solve>=SOLVE_FRAMES) { w->since_solve=0;solve(b); }
 }
 
-void iq_balance_freq_process(iq_balance_freq_t *b, int16_t *samples, size_t complex_count)
+/* Copy one frame out of every FRAME_INTERVAL samples for the estimator. */
+static void collect(iq_balance_freq_t *b,const int16_t *samples,size_t count)
 {
-    float inv = complex_count > 1 ? 1.0f / (float)(complex_count - 1) : 1.0f;
-    float last_phase = b->last_phase, phase = b->phase;
-    float last_amp = b->last_amplitude, amp = b->amplitude;
-
-    for (size_t i = 0; i < complex_count; i++) {
-        float im = (float)samples[2 * i] * I16_SCALE;      /* Q */
-        float re = (float)samples[2 * i + 1] * I16_SCALE;  /* I */
-
-        /* DC cancel (slow running average). */
-        b->iavg += DC_TIME_CONST * (re - b->iavg);
-        b->qavg += DC_TIME_CONST * (im - b->qavg);
-        float re_dc = re - b->iavg;
-        float im_dc = im - b->qavg;
-
-        /* Accumulate the DC-cancelled (still uncorrected) sample and run the
-         * estimation when the working buffer wraps. */
-        b->working_buffer[b->working_buffer_pos].re = re_dc;
-        b->working_buffer[b->working_buffer_pos].im = im_dc;
-        if (++b->working_buffer_pos >= (int)WORKING_LEN) {
-            b->working_buffer_pos = 0;
-            if (++b->fills_since_estimate >= (int)EST_INTERVAL) {
-                b->fills_since_estimate = 0;
+    while(count) {
+        size_t n;
+        if(b->wait) {
+            n=b->wait<count?b->wait:count;b->wait-=(uint32_t)n;
+        } else {
+            /* Still busy with the previous frame: skip, nothing is lost. */
+            if(!b->fill && atomic_load(&b->busy)) { b->wait=N;continue; }
+            n=N-b->fill<count?N-b->fill:count;
+            iq_balance_freq_complex_t *out=&b->work->frame[b->fill];
+            for(size_t i=0;i<n;i++) { out[i].im=samples[2*i];out[i].re=samples[2*i+1]; }
+            b->fill+=(uint32_t)n;
+            if(b->fill==N) {
+                b->fill=0;b->wait=FRAME_INTERVAL-N;
 #ifdef ESP_PLATFORM
-                if (b->task) {
-                    /* Hand the accumulated block to the estimation task; if it
-                     * is still busy with the previous block, skip this one (the
-                     * imbalance is quasi-static, so a dropped estimate is fine).
-                     * This keeps the FFT work out of the USB callback. */
-                    if (!atomic_load(&b->handoff_busy)) {
-                        memcpy(b->ready_buffer, b->working_buffer, sizeof(b->working_buffer));
-                        atomic_store(&b->handoff_busy, true);
-                        xTaskNotifyGive((TaskHandle_t)b->task);
-                    }
-                } else
+                atomic_store(&b->busy,true);
+                xTaskNotifyGive((TaskHandle_t)b->task);
+#else
+                iq_balance_freq_estimate(b);
 #endif
-                {
-                    estimate_imbalance(b, b->working_buffer, (int)WORKING_LEN);
-                }
             }
         }
-
-        /* Interpolated phase/amplitude correction. */
-        float p = ((float)i * last_phase + (float)(complex_count - 1 - i) * phase) * inv;
-        float a = ((float)i * last_amp + (float)(complex_count - 1 - i) * amp) * inv;
-        float rc = re_dc + p * im_dc;
-        float ic = im_dc + p * re_dc;
-        re = rc * (1.0f + a);
-        im = ic * (1.0f - a);
-
-        samples[2 * i] = airspy_quantize_i16(im * 32768.0f);      /* Q */
-        samples[2 * i + 1] = airspy_quantize_i16(re * 32768.0f);  /* I */
+        samples+=2*n;count-=n;
     }
+}
 
-    b->last_phase = phase;
-    b->last_amplitude = amp;
+void iq_balance_freq_process(iq_balance_freq_t *b,int16_t *samples,size_t count)
+{
+    if(!b->work || !count)return;
+    collect(b,samples,count);
+    /* Ramp to a new estimate over one block, without a step in the signal. */
+    float re=b->last_re,im=b->last_im,to_re=b->re,to_im=b->im;
+    const float step_re=(to_re-re)/(float)count,step_im=(to_im-im)/(float)count;
+    float err_q=b->err_q,err_i=b->err_i;
+    for(size_t n=0;n<count;n++) {
+        float q=samples[2*n],i=samples[2*n+1];
+        samples[2*n]=airspy_quantize_shaped(q-(im*i-re*q),&err_q);
+        samples[2*n+1]=airspy_quantize_shaped(i-(re*i+im*q),&err_i);
+        re+=step_re;im+=step_im;
+    }
+    b->last_re=to_re;b->last_im=to_im;b->err_q=err_q;b->err_i=err_i;
+}
+
+float iq_balance_freq_image_db(const iq_balance_freq_t *b)
+{
+    float re=b->re,im=b->im;
+    return 10.f*log10f(re*re+im*im+1e-12f);
 }
 
 #ifdef ESP_PLATFORM
-/* Background estimation task: runs the FFT-based imbalance estimate off the
- * USB callback so that path stays predictable. The producer hands over a full
- * block through ready_buffer/handoff_busy and wakes this task. */
+/* The FFT runs here, outside the USB callback. */
 static void iq_balance_freq_task(void *arg)
 {
-    iq_balance_freq_t *b = (iq_balance_freq_t *)arg;
-    for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        if (atomic_exchange(&b->reset_pending, false)) {
-            b->phase = INITIAL_PHASE;
-            b->amplitude = INITIAL_AMPLITUDE;
-            b->no_of_avg = 0;
-            b->no_of_raw = 0;
-            b->raw_ptr = 0;
-            b->maximum_image_power = 0.0f;
-            b->integrated_total_power = 0.0f;
-            b->integrated_image_power = 0.0f;
-            b->reset_flag = 1;
-            memset(b->corr, 0, sizeof(b->corr));
-            memset(b->corr_plus, 0, sizeof(b->corr_plus));
-            memset(b->boost, 0, sizeof(b->boost));
-        }
-        estimate_imbalance(b, b->ready_buffer, (int)WORKING_LEN);
-        atomic_store(&b->handoff_busy, false);
+    iq_balance_freq_t *b=arg;
+    for(;;) {
+        ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+        iq_balance_freq_estimate(b);
+        atomic_store(&b->busy,false);
     }
 }
 
-bool iq_balance_freq_start_task(iq_balance_freq_t *b, int priority)
+bool iq_balance_freq_start(iq_balance_freq_t *b,int priority)
 {
-    if (b->task) return true;
-    TaskHandle_t h = NULL;
-    if (xTaskCreatePinnedToCore(iq_balance_freq_task, "iqbal_freq", 4096, b, priority, &h, 1) != pdPASS)
-        return false;
-    b->task = h;
-    return true;
+    /* The work area may live in PSRAM: it only holds statistics, and solve()
+     * rejects implausible results. Internal RAM is scarce. */
+    iq_balance_freq_work_t *work=heap_caps_malloc_prefer(sizeof(*work),2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+    if(!work)return false;
+    iq_balance_freq_init(b,work);
+    TaskHandle_t task=NULL;
+    if(xTaskCreatePinnedToCore(iq_balance_freq_task,"iqbal_freq",3072,b,priority,&task,1)!=pdPASS) {
+        b->work=NULL;heap_caps_free(work);return false;
+    }
+    b->task=task;return true;
 }
 #endif

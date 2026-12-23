@@ -9,7 +9,7 @@ ESPAirspy turns an Airspy HF+ Discovery connected to a M5Stack Unit PoE-P4 into 
 - One SpyServer client at 768, 384, 192, 96, 48, 24 or 12 kS/s.
 - Airspy factory oscillator calibration, configurable AGC, attenuation, LNA and AGC threshold.
 - Optional on-device spectrum stream and independent software I/Q tuning.
-- DHCP or static Ethernet settings, retained in NVS. The default build enables DC correction and leaves the experimental I/Q balancers disabled.
+- DHCP or static Ethernet settings, retained in NVS. The default build enables DC correction and leaves the experimental adaptive I/Q balancer switched off.
 - Web dashboard with device status, history and ESP OTA update. Airspy receiver firmware updates use a separate workflow.
 
 ## Architecture

@@ -1,148 +1,102 @@
-/* Host test for the frequency-domain IQ balancer (main/iq_balance_freq.c).
- *
- * Verifies, on a tone with a known gain/phase imbalance:
- *   1. the estimator converges and the correction improves image rejection by
- *      far more than the hardware's uncorrected ~34 dB;
- *   2. the estimate is essentially immune to a large DC offset (which biases
- *      the static whole-signal estimator), because it correlates FFT bins
- *      with their images and skips the near-DC bins.
- *
- * Compile:
- *   cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
- *      -Imain tests/iq_balance_freq_test.c main/iq_balance_freq.c \
- *      main/airspy_signal.c -lm -o /tmp/iq_balance_freq_test
- */
+/* Host test for the adaptive IQ balancer: residual image on realistic input,
+ * through the same int16 path as the firmware. */
 #include "iq_balance_freq.h"
 #include <assert.h>
+#include <complex.h>
 #include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
+#include <string.h>
 
-static const double tau = 6.2831853071795864769;
-#define RATE 768000.0
-#define F 12000.0                 /* F/RATE = 1/64 (whole cycles) */
-#define A 20000.0                 /* tone amplitude (int16 counts) */
-#define G 1.02                    /* gain imbalance */
-#define PHI (2.0 * tau / 360.0)   /* phase imbalance, 2 degrees */
-#define WORKING (IQ_BAL_FREQ_FFT_BINS * 3)
+#define BLOCK 4096
+#define TAU 6.283185307179586
+static uint64_t seed = 88172645463325252ull;
+static double uniform(void) { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return (double)(seed >> 11) / 9007199254740992.0; }
+static float noise[1 << 18];
+static iq_balance_freq_t b;
+static iq_balance_freq_work_t work;
 
-/* Generate Q,I (wire order) int16 samples of an imbalanced tone. */
-static void gen_tone(int16_t *s, size_t n, double g, double phi, double dc_i, double dc_q)
+/* Residual image in dB after `seconds` of noise plus three fading stations. */
+static double residual(double sigma, double station, double complex k, double dc, double seconds)
 {
-    for (size_t i = 0; i < n; i++) {
-        double p = tau * F * i / RATE;
-        double I = A * cos(p) + dc_i;
-        double Q = g * (A * sin(p) * cos(phi) + A * cos(p) * sin(phi)) + dc_q;
-        s[2 * i] = (int16_t)lround(Q);     /* Q */
-        s[2 * i + 1] = (int16_t)lround(I); /* I */
-    }
-}
-
-/* Image-rejection ratio (dB) of float I/Q data at +F vs -F (coherent). */
-static double irr_float(const double *re, const double *im, size_t n)
-{
-    double pr = 0, pi = 0, nr = 0, ni = 0;
-    for (size_t i = 0; i < n; i++) {
-        double p = tau * F * i / RATE;
-        double I = re[i], Q = im[i];
-        pr += I * cos(p) + Q * sin(p);
-        pi += Q * cos(p) - I * sin(p);
-        double q = -p;
-        nr += I * cos(q) + Q * sin(q);
-        ni += Q * cos(q) - I * sin(q);
-    }
-    return 10.0 * log10((pr * pr + pi * pi) / (nr * nr + ni * ni));
-}
-
-/* Converge the estimator on a given imbalance by repeatedly filling the
- * working buffer with fresh imbalanced samples and estimating. */
-static void converge(iq_balance_freq_t *b, double g, double phi, double dc_i, double dc_q)
-{
-    for (int iter = 0; iter < 60; iter++) {
-        for (unsigned i = 0; i < WORKING; i++) {
-            double p = tau * F * i / RATE;
-            double I = A * cos(p) + dc_i;
-            double Q = g * (A * sin(p) * cos(phi) + A * cos(p) * sin(phi)) + dc_q;
-            b->working_buffer[i].re = (float)(I / 32768.0);
-            b->working_buffer[i].im = (float)(Q / 32768.0);
+    static const double f[3] = {0.071, -0.183, 0.262}, level[3] = {1, .4, .2};
+    static int16_t iq[2 * BLOCK];
+    double complex osc[3] = {1, 1, 1}, step[3];
+    for (int s = 0; s < 3; s++) step[s] = cexp(I * TAU * f[s]);
+    iq_balance_freq_init(&b, &work);
+    unsigned blocks = (unsigned)(seconds * 768000 / BLOCK);
+    for (unsigned n = 0; n < blocks; n++) {
+        for (int s = 0; s < 3; s++) osc[s] /= cabs(osc[s]);
+        size_t at = (size_t)(uniform() * ((1 << 18) - 2 * BLOCK));
+        for (unsigned i = 0; i < BLOCK; i++) {
+            double complex z = sigma * (noise[at + 2 * i] + I * noise[at + 2 * i + 1]);
+            if (station > 0) for (int s = 0; s < 3; s++) {
+                z += station * level[s] * (1 + .5 * sin(n * .05 * (s + 1))) * osc[s];
+                osc[s] *= step[s];
+            }
+            z += k * conj(z) + dc * (1 + I);
+            iq[2 * i] = (int16_t)lrint(cimag(z));
+            iq[2 * i + 1] = (int16_t)lrint(creal(z));
         }
-        iq_balance_freq_estimate(b);
+        iq_balance_freq_process(&b, iq, BLOCK);
     }
+    return 20 * log10(cabs(k - (b.re + I * b.im)) + 1e-9);
 }
 
-/* Image rejection after applying the converged correction to a fresh tone. */
-static double irr_after(const iq_balance_freq_t *b, double g, double phi, size_t n)
+/* Image of a tone after correction, measured on the int16 output. */
+static double output_image(double complex k, double amplitude)
 {
-    double *re = malloc(n * sizeof(double));
-    double *im = malloc(n * sizeof(double));
-    assert(re && im);
-    for (size_t i = 0; i < n; i++) {
-        double p = tau * F * i / RATE;
-        double I = A * cos(p);
-        double Q = g * (A * sin(p) * cos(phi) + A * cos(p) * sin(phi));
-        double r = I / 32768.0, m = Q / 32768.0;
-        double rc = r + (double)b->phase * m;
-        double ic = m + (double)b->phase * r;
-        re[i] = rc * (1.0 + (double)b->amplitude);
-        im[i] = ic * (1.0 - (double)b->amplitude);
+    static int16_t iq[2 * 65536];
+    for (unsigned i = 0; i < 65536; i++) {
+        double complex z = amplitude * cexp(I * TAU * i / 64);
+        z += k * conj(z);
+        iq[2 * i] = (int16_t)lrint(cimag(z)); iq[2 * i + 1] = (int16_t)lrint(creal(z));
     }
-    double r = irr_float(re, im, n);
-    free(re); free(im);
-    return r;
+    iq_balance_freq_process(&b, iq, 65536);
+    double complex signal = 0, image = 0;
+    for (unsigned i = 32768; i < 65536; i++) {
+        double complex z = iq[2 * i + 1] + I * iq[2 * i], o = cexp(I * TAU * i / 64);
+        signal += z * conj(o); image += z * o;
+    }
+    return 20 * log10(cabs(image) / cabs(signal));
 }
 
 int main(void)
 {
-    size_t n = 65536;
-    double before = irr_after(&(iq_balance_freq_t){0}, G, PHI, n); /* no correction */
-    printf("Uncorrected image rejection: %.2f dB\n", before);
-    assert(before < 40.0);
-
-    /* Scenario 1: clean tone. */
-    iq_balance_freq_t clean;
-    iq_balance_freq_init(&clean);
-    converge(&clean, G, PHI, 0, 0);
-    printf("Clean tone -> phase %.6f amplitude %.6f\n",
-           (double)clean.phase, (double)clean.amplitude);
-    double after = irr_after(&clean, G, PHI, n);
-    printf("Corrected image rejection: %.2f dB (improvement %.2f dB)\n", after, after - before);
-    assert(after - before > 25.0);
-
-    /* Scenario 2: same tone plus a large DC offset (3000 LSB) on both paths.
-     * The estimate must stay essentially the same (DC-immune). */
-    iq_balance_freq_t dc;
-    iq_balance_freq_init(&dc);
-    converge(&dc, G, PHI, 3000, 3000);
-    printf("DC-biased tone -> phase %.6f amplitude %.6f\n",
-           (double)dc.phase, (double)dc.amplitude);
-    assert(fabs((double)dc.phase - (double)clean.phase) < 2e-3);
-    assert(fabs((double)dc.amplitude - (double)clean.amplitude) < 2e-3);
-
-    /* The per-sample process path must apply the correction without corrupting
-     * the sample values (round-trip a balanced tone near full scale). */
-    iq_balance_freq_t proc;
-    iq_balance_freq_init(&proc);
-    proc.phase = 0.0f; proc.last_phase = 0.0f;
-    proc.amplitude = 0.0f; proc.last_amplitude = 0.0f;
-    int16_t buf[1024 * 2];
-    gen_tone(buf, 1024, 1.0, 0.0, 0, 0);
-    for (int i = 0; i < 4; i++) iq_balance_freq_process(&proc, buf, 1024);
-    /* A balanced tone with zero correction must stay a balanced tone. */
-    double after_proc = 0;
-    {
-        double *re = malloc(1024 * sizeof(double));
-        double *im = malloc(1024 * sizeof(double));
-        assert(re && im);
-        for (size_t i = 0; i < 1024; i++) {
-            im[i] = buf[2 * i] / 32768.0;
-            re[i] = buf[2 * i + 1] / 32768.0;
-        }
-        after_proc = irr_float(re, im, 1024);
-        free(re); free(im);
+    for (unsigned i = 0; i < sizeof(noise) / sizeof(*noise); i++)
+        noise[i] = (float)(sqrt(-2 * log(uniform() + 1e-300)) * cos(TAU * uniform()));
+    const double complex k = .0027 + .003 * I; /* -47.9 dB */
+    static const struct { double sigma, station, dc, seconds, limit; } cases[] = {
+        {2, 0, 0, 60, -56}, {40, 0, 0, 60, -56}, {300, 0, 0, 60, -56},
+        {2, 30, 0, 20, -60}, {20, 300, 0, 20, -60}, {100, 3000, 0, 20, -60},
+        {20, 300, 2000, 20, -60}, {5, 8000, 0, 5, -60},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        double r = residual(cases[i].sigma, cases[i].station, k, cases[i].dc, cases[i].seconds);
+        printf("noise %3.0f LSB, station %4.0f LSB, DC %4.0f, %2.0f s: image -47.9 -> %.1f dB\n",
+               cases[i].sigma, cases[i].station, cases[i].dc, cases[i].seconds, r);
+        assert(r < cases[i].limit);
     }
-    printf("Balanced-tone process IR: %.2f dB\n", after_proc);
-    assert(after_proc > 50.0);
+    /* The applied correction must match the estimated k in sign and order. */
+    double image = output_image(k, 20000);
+    printf("Tone through the int16 path: image %.1f dB\n", image);
+    assert(image < -60);
 
-    puts("iq_balance_freq: convergence, DC immunity and process path passed");
+    /* Little signal: never worse than the library default. */
+    double start = 20 * log10(cabs(k - .0045)), early = residual(300, 0, k, 0, 2);
+    printf("After 2 s of noise: %.1f dB (start %.1f dB)\n", early, start);
+    assert(early < start + 1);
+    /* Corrupt statistics are dropped and the last estimate stays in use. */
+    float re = b.re, im = b.im;
+    work.corr[50].re = NAN;
+    for (int i = 0; i < 40 && work.frames > 0; i++) { memset(work.frame, 0, sizeof(work.frame)); iq_balance_freq_estimate(&b); }
+    assert(work.frames < 40 && b.re == re && b.im == im);
+    /* Silence and a stage without memory leave zeros and samples alone. */
+    int16_t s[4] = {0, 0, 0, 0};
+    iq_balance_freq_process(&b, s, 2);
+    iq_balance_freq_t off; memset(&off, 0, sizeof(off));
+    int16_t t[2] = {1234, -4321};
+    iq_balance_freq_process(&off, t, 1);
+    assert(t[0] == 1234 && t[1] == -4321);
+    puts("iq_balance_freq: residual image, sign, warm-up, corrupt statistics and missing memory passed");
     return 0;
 }

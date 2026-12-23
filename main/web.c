@@ -225,6 +225,8 @@ static esp_err_t status_get(httpd_req_t *req)
     airspy_iq_buffer_stats(&ring_lost_samples,&ring_capacity,&ring_peak_estimate);
     uint32_t guard_hits;int32_t guard_offset;uintptr_t ring_address;airspy_iq_ring_guard(&guard_hits,&guard_offset,&ring_address);
     spy_iq_stats_t iq;spy_server_iq_stats(&iq);
+    float image_db;char image[16]="null";
+    if(airspy_image_level(&image_db))snprintf(image,sizeof(image),"%.1f",(double)image_db);
     // Append transport counters and capacities, replacing the closing brace.
     size_t pos = (size_t)json_len - 1;
     int added = snprintf(json + pos, sizeof(json) - pos,
@@ -235,7 +237,7 @@ static esp_err_t status_get(httpd_req_t *req)
         "\"iq_ring_address\":\"0x%08" PRIxPTR "\",\"iq_ring_guard_hits\":%" PRIu32 ",\"iq_ring_guard_offset\":%" PRId32 ","
         "\"input_stopped_samples\":%" PRIu64 ",\"input_gap_samples\":%" PRId64 ",\"iq_discarded_samples\":%" PRIu64 ","
         "\"iq_samples_sent\":%" PRIu64 ",\"iq_empty_reads\":%" PRIu32 ",\"iq_send_failures\":%" PRIu32 ",\"iq_max_send_us\":%" PRIu32 ","
-        "\"clock_synced\":%s,\"clock_epoch\":%" PRIu32 ",\"reset_reason\":\"%s\",\"last_restart\":\"%s\",\"coredump_bytes\":%u}",
+        "\"clock_synced\":%s,\"clock_epoch\":%" PRIu32 ",\"reset_reason\":\"%s\",\"last_restart\":\"%s\",\"coredump_bytes\":%u,\"iq_image_db\":%s}",
         spy_server_listening()?"true":"false", airspy_iq_streaming()?"true":"false",
         ethernet_mbps, ethernet_duplex, psram_state, chip_bytes,
         heap_caps_get_total_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
@@ -245,7 +247,7 @@ static esp_err_t status_get(httpd_req_t *req)
         ring_lost_samples,ring_capacity,ring_peak_estimate,ring_address,guard_hits,guard_offset,
         airspy_input_stopped_samples(),airspy_input_gap_samples(),iq.discarded_samples,
         iq.samples_sent,iq.empty_reads,iq.send_failures,iq.max_send_us,
-        ntp_synced()?"true":"false",ntp_epoch(),bootinfo_reset_name(),bootinfo_previous_reason(),coredump_size());
+        ntp_synced()?"true":"false",ntp_epoch(),bootinfo_reset_name(),bootinfo_previous_reason(),coredump_size(),image);
     if (added < 0 || (size_t)added >= sizeof(json) - pos) return ESP_ERR_INVALID_SIZE;
     httpd_resp_set_type(req,"application/json"); httpd_resp_set_hdr(req,"Cache-Control","no-store"); return httpd_resp_sendstr(req,json);
 }
@@ -591,9 +593,10 @@ static esp_err_t settings_post(httpd_req_t *req)
     }
 
     airspy_set_dsp_options(s.dc_block != 0, s.iq_balance != 0);
-    airspy_request_gain(s.gain);
-    airspy_request_lna(s.lna);
-    airspy_request_agc_threshold(s.agc_threshold);
+    /* Only what changed: the client may have set its own gain meanwhile. */
+    if (s.gain != before.gain) airspy_request_gain(s.gain);
+    if (s.lna != before.lna) airspy_request_lna(s.lna);
+    if (s.agc_threshold != before.agc_threshold) airspy_request_agc_threshold(s.agc_threshold);
     spy_server_set_uint8(s.iq_uint8 != 0); /* next client picks it up */
 
     bool restart = before.net_mode != s.net_mode || before.ip != s.ip || before.netmask != s.netmask ||

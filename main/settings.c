@@ -39,7 +39,8 @@ static uint8_t default_dc(void)
 
 static uint8_t default_iq(void)
 {
-#if CONFIG_AIRSPY_IQ_BALANCE || CONFIG_AIRSPY_IQ_BALANCE_FREQ
+    /* The adaptive balancer stays opt-in until it is validated on hardware. */
+#if CONFIG_AIRSPY_IQ_BALANCE
     return 1;
 #else
     return 0;
