@@ -80,7 +80,14 @@ Since 0.10.0 `main/iq_balance_freq.c` is compiled in with its own estimator, but
 switched off by default. The earlier port of the libairspyhf balancer averaged
 too briefly at the FFT rate used here and could strengthen the image. The static
 Gram-Schmidt balancer (`main/iq_balance.c`) is biased by asymmetric spectra and
-should not become the default. Validate as follows:
+should not become the default.
+
+First hardware result (2026-12-23, HF+ Discovery, LO 7.075 MHz, gain index 3,
+48 kS/s, SpyServer client connected): the estimate settled at -56.7 dB within
+80 seconds. This receiver's own image is therefore already weak, and correcting
+it only matters next to signals more than about 57 dB above the noise. Core 1
+load rose from 37% to 53%, with no dropped blocks. The remaining image after
+correction was not measured. Validate further as follows:
 
 1. Run `tests/hardware_balance_analysis.py` and `tests/hardware_sensitivity_test.py`
    on a strong in-band station with the frequency balancer on and off. Record the
